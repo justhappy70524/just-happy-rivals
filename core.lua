@@ -1,0 +1,406 @@
+local Ctx = _G.JH_Ctx or {}
+_G.JH_Ctx = Ctx
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Stats = game:GetService("Stats")
+local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
+
+local LP = Players.LocalPlayer
+local m_rd, m_ro = math.rad, math.round
+local C_n, C_a = CFrame.new, CFrame.Angles
+local V_n, V_z = Vector3.new, Vector3.zero
+local t_i, t_c = table.insert, table.clear
+local t_w, t_s, t_d = task.wait, task.spawn, task.delay
+local I_n = Instance.new
+
+local Set = Ctx.Set
+local Conns = Ctx.Conns
+
+local HlC, IfC, Tracers = {}, {}, {}
+local ThemeColors = {
+	Green = Color3.fromRGB(0, 255, 120),
+	Cyan = Color3.fromRGB(0, 255, 255),
+	Red = Color3.fromRGB(255, 85, 85),
+	Purple = Color3.fromRGB(170, 85, 255)
+}
+
+local function RegTQ()
+	if Set and Set.Visuals and Set.Visuals.AutoScriptLoad and not Set.Unloaded then
+		local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+		if q then
+			pcall(function()
+				q([[if not game:IsLoaded() then game.Loaded:Wait() end repeat task.wait(0.1) until game:GetService("Players").LocalPlayer task.wait(0.5) pcall(function() loadstring(game:HttpGet("https://raw.githubusercontent.com/justhappy70524/just-happy-rivals/refs/heads/main/main.lua"))() end)]])
+			end)
+		end
+	end
+end
+
+Ctx.QueueTeleport = RegTQ
+
+pcall(function()
+	t_i(Conns, LP.OnTeleport:Connect(function(state)
+		if state == Enum.TeleportState.Started then
+			RegTQ()
+		end
+	end))
+end)
+
+local function cKN(vN)
+	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	local kg = Ctx.UI and Ctx.UI.KillGui
+	if not kg or not kg.Parent then return end
+
+	local f = I_n("Frame")
+	f.Size = UDim2.new(0, 260, 0, 55)
+	f.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	f.BackgroundTransparency = 0.25
+	f.BorderSizePixel = 0
+	f.Parent = kg
+
+	local b = I_n("Frame")
+	b.Size = UDim2.new(0, 5, 1, 0)
+	b.BackgroundColor3 = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+	b.BorderSizePixel = 0
+	b.BackgroundTransparency = 0
+	b.Parent = f
+
+	local pd = I_n("UIPadding")
+	pd.PaddingLeft = UDim.new(0, 15)
+	pd.PaddingTop = UDim.new(0, 6)
+	pd.Parent = f
+
+	local t = I_n("TextLabel")
+	t.Size = UDim2.new(1, 0, 0, 20)
+	t.BackgroundTransparency = 1
+	t.Text = "Player Elimination"
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 14
+	t.TextColor3 = Color3.fromRGB(255, 255, 255)
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Parent = f
+
+	local st = I_n("TextLabel")
+	st.Size = UDim2.new(1, 0, 0, 20)
+	st.Position = UDim2.new(0, 0, 0, 20)
+	st.BackgroundTransparency = 1
+	st.Text = "Eliminated " .. tostring(vN)
+	st.Font = Enum.Font.Gotham
+	st.TextSize = 12
+	st.TextColor3 = Color3.fromRGB(220, 220, 220)
+	st.TextXAlignment = Enum.TextXAlignment.Left
+	st.Parent = f
+
+	t_d(3, function()
+		if _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		local fI = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local t1 = TweenService:Create(f, fI, { BackgroundTransparency = 1 })
+		local t2 = TweenService:Create(b, fI, { BackgroundTransparency = 1 })
+		local t3 = TweenService:Create(t, fI, { TextTransparency = 1 })
+		local t4 = TweenService:Create(st, fI, { TextTransparency = 1 })
+		t1:Play() t2:Play() t3:Play() t4:Play()
+		t1.Completed:Connect(function()
+			pcall(function() f:Destroy() end)
+		end)
+	end)
+end
+
+local function cIG(c)
+	local bg = I_n("BillboardGui")
+	bg.Name = "JHInfo"
+	bg.AlwaysOnTop = true
+	bg.Size = UDim2.new(0, 200, 0, 50)
+	bg.Adornee = c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
+	bg.StudsOffset = V_n(0, 3.5, 0)
+
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(1, 0, 1, 0)
+	l.BackgroundTransparency = 1
+	l.TextColor3 = Color3.fromRGB(255, 255, 255)
+	l.TextSize = 12
+	l.Font = Enum.Font.GothamBold
+	l.TextStrokeTransparency = 0
+	l.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	l.TextYAlignment = Enum.TextYAlignment.Bottom
+	l.Parent = bg
+
+	bg.Parent = c
+	return l
+end
+
+local function UnS()
+	if Set then Set.Unloaded = true end
+	if _G.JustHappyCurrentToken == Ctx.Token then
+		_G.JustHappyCurrentToken = nil
+	end
+	for _, c in ipairs(Conns) do
+		if c and c.Connected then
+			pcall(function() c:Disconnect() end)
+		end
+	end
+	t_c(Conns)
+
+	pcall(function()
+		if Ctx.UI then
+			if Ctx.UI.ProfileGui then Ctx.UI.ProfileGui:Destroy() end
+			if Ctx.UI.MainGui then Ctx.UI.MainGui:Destroy() end
+			if Ctx.UI.ToggleGui then Ctx.UI.ToggleGui:Destroy() end
+			if Ctx.UI.CrosshairGui then Ctx.UI.CrosshairGui:Destroy() end
+			if Ctx.UI.KillGui then Ctx.UI.KillGui:Destroy() end
+		end
+	end)
+
+	for _, h in pairs(HlC) do
+		if h and h.Parent then pcall(function() h:Destroy() end) end
+	end
+	t_c(HlC)
+
+	for _, l in pairs(IfC) do
+		if l and l.Parent then pcall(function() l.Parent:Destroy() end) end
+	end
+	t_c(IfC)
+
+	for _, line in pairs(Tracers) do
+		pcall(function() line:Destroy() end)
+	end
+	t_c(Tracers)
+
+	pcall(function()
+		local c = LP.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if h then h.AutoRotate = true end
+		if r then r.AssemblyAngularVelocity = V_z end
+		local t = c and (c:FindFirstChild("Torso") or c:FindFirstChild("LowerTorso"))
+		local rJ = r and r:FindFirstChild("RootJoint") or (t and t:FindFirstChild("Root"))
+		local hd = c and c:FindFirstChild("Head")
+		local nk = t and t:FindFirstChild("Neck") or (hd and hd:FindFirstChild("Neck"))
+		if rJ then rJ.C0 = C_n(0, 0, 0) * C_a(m_rd(-90), 0, m_rd(180)) end
+		if nk then nk.C0 = C_n(0, 1, 0) * C_a(0, 0, 0) end
+		if c then
+			for _, pt in ipairs(c:GetChildren()) do
+				if pt:IsA("BasePart") then pt.CanCollide = true end
+			end
+		end
+		Workspace.FallenPartsDestroyHeight = -500
+	end)
+end
+
+Ctx.Unload = UnS
+_G.JustHappyUnload = UnS
+
+local fpsC, cRot, pSA = 0, 0, false
+t_s(function()
+	while true do
+		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		local prF = Ctx.UI and Ctx.UI.ProfileGui and Ctx.UI.ProfileGui:FindFirstChildOfClass("Frame")
+		local prT = Ctx.UI and Ctx.UI.ProfileLabel
+
+		pcall(function() Stats:GetRealInboundPing() end)
+		local cFPS = fpsC
+		fpsC = 0
+
+		if prT then
+			prT.Text = string.format("JH | Just_Happy Premium v1 | Active | %s | %d FPS", LP.Name, cFPS)
+			if not pSA and prF then
+				pcall(function()
+					local tS = TextService:GetTextSize(prT.Text, prT.TextSize, prT.Font, Vector2.new(9999, 36))
+					prF.Size = UDim2.new(0, tS.X + 30, 0, 36)
+					pSA = true
+				end)
+			end
+		end
+
+		if Set.Combat and Set.Combat.AutoPickWeapons and Ctx.PickWeapons then
+			Ctx.PickWeapons()
+		end
+		if Set.Matchmaking and Set.Matchmaking.AutoJoin and Ctx.JoinMatch then
+			Ctx.JoinMatch()
+		end
+
+		local pA = Players:GetPlayers()
+		local eE = Set.Visuals and Set.Visuals.ESPEnabled
+		local iE = Set.Visuals and Set.Visuals.ESPInfoEnabled
+		local mC = LP.Character
+		local mH = mC and mC:FindFirstChild("HumanoidRootPart")
+
+		for i = 1, #pA do
+			local p = pA[i]
+			if p ~= LP then
+				local c = p.Character
+				if c and c:FindFirstChild("HumanoidRootPart") then
+					local isAlive = false
+					local hum = c:FindFirstChildOfClass("Humanoid")
+					if hum and hum.Health > 0 then isAlive = true end
+
+					if eE and isAlive then
+						local h = HlC[p]
+						if not h or h.Parent ~= c then
+							h = c:FindFirstChild("JHESP") or I_n("Highlight")
+							h.Name = "JHESP"
+							h.FillTransparency = 0.4
+							h.Adornee = c
+							h.Parent = c
+							HlC[p] = h
+						end
+						local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
+						local isTarget = isEnemy and not isWL
+						local espColor = isTarget and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
+						h.FillColor = espColor
+						h.OutlineColor = espColor
+						h.Enabled = true
+					else
+						local h = HlC[p] or c:FindFirstChild("JHESP")
+						if h then pcall(function() h:Destroy() end) HlC[p] = nil end
+					end
+
+					if iE and isAlive then
+						local l = IfC[p]
+						if not l or l.Parent == nil or l.Parent.Parent ~= c then
+							pcall(function() if c:FindFirstChild("JHInfo") then c.JHInfo:Destroy() end end)
+							l = cIG(c)
+							IfC[p] = l
+						end
+						local h, r = c:FindFirstChildOfClass("Humanoid"), c:FindFirstChild("HumanoidRootPart")
+						if h and r and mH then
+							local hp, mHp, dt, cW = m_ro(h.Health), m_ro(h.MaxHealth), m_ro((r.Position - mH.Position).Magnitude), "Bare Hands"
+							local tl = c:FindFirstChildOfClass("Tool")
+							if tl then cW = tl.Name end
+							l.Text = string.format("[HP: %d/%d]\n[DIST: %d studs]\n[WEAPON: %s]", hp, mHp, dt, cW)
+							local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+							local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
+							l.TextColor3 = (isEnemy and not isWL) and Color3.fromRGB(255, 85, 85) or Color3.fromRGB(85, 170, 255)
+							l.Visible = true
+						end
+					else
+						local l = IfC[p]
+						if l then pcall(function() if l.Parent then l.Parent:Destroy() end end) IfC[p] = nil end
+						pcall(function() if c:FindFirstChild("JHInfo") then c.JHInfo:Destroy() end end)
+					end
+				else
+					if HlC[p] then pcall(function() HlC[p]:Destroy() end) HlC[p] = nil end
+					if IfC[p] then pcall(function() IfC[p].Parent:Destroy() end) IfC[p] = nil end
+				end
+			end
+		end
+
+		t_w(0.5)
+	end
+end)
+
+local lTC = nil
+local rSC
+rSC = RunService.RenderStepped:Connect(function()
+	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
+		if rSC then rSC:Disconnect() end
+		for _, line in pairs(Tracers) do pcall(function() line:Destroy() end) end
+		t_c(Tracers)
+		return
+	end
+
+	fpsC = fpsC + 1
+	local mC, cC = LP.Character, Workspace.CurrentCamera
+	local cCn = Ctx.UI and Ctx.UI.CrosshairCenter
+
+	for p, line in pairs(Tracers) do
+		if not Players:FindFirstChild(p.Name) then
+			pcall(function() line:Destroy() end)
+			Tracers[p] = nil
+		end
+	end
+
+	if Set.Visuals and Set.Visuals.ESPEnabled and mC and mC:FindFirstChild("HumanoidRootPart") and cC then
+		local screenSize = cC.ViewportSize
+		local startPos = Vector2.new(screenSize.X / 2, screenSize.Y)
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+				local hum = p.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					local hrp = p.Character.HumanoidRootPart
+					local screenPos, onScreen = cC:WorldToViewportPoint(hrp.Position)
+					if onScreen then
+						local line = Tracers[p]
+						if not line then
+							line = Drawing.new("Line")
+							line.Thickness = 1.5
+							line.Transparency = 0.7
+							Tracers[p] = line
+						end
+						local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
+						line.Color = (isEnemy and not isWL) and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
+						line.From = startPos
+						line.To = Vector2.new(screenPos.X, screenPos.Y)
+						line.Visible = true
+					elseif Tracers[p] then
+						Tracers[p].Visible = false
+					end
+				elseif Tracers[p] then
+					Tracers[p].Visible = false
+				end
+			elseif Tracers[p] then
+				Tracers[p].Visible = false
+			end
+		end
+	else
+		for _, line in pairs(Tracers) do
+			line.Visible = false
+		end
+	end
+
+	if Set.Teleport and (Set.Teleport.LoopTPTo or Set.Teleport.AutoEnemyTP) then
+		if not Set.Teleport.HemiTPEnabled and not Set.Teleport.MultiTPEnabled and (not Ctx.InMatch or Ctx.InMatch()) and Ctx.StepTargetTP then
+			pcall(Ctx.StepTargetTP)
+		end
+	end
+
+	if mC and mC:FindFirstChild("HumanoidRootPart") and mC:FindFirstChildOfClass("Humanoid") then
+		local h = mC:FindFirstChildOfClass("Humanoid")
+		if lTC and lTC.Parent then
+			local lH = lTC:FindFirstChildOfClass("Humanoid")
+			if lH and lH.Health <= 0 then
+				local dN = lTC.Name
+				lTC = nil
+				t_s(function() pcall(cKN, dN) end)
+			end
+		end
+
+		if Set.Movement and Set.Movement.AntiVoid and h.Health > 0 then
+			pcall(function()
+				if Workspace.FallenPartsDestroyHeight ~= -2000000 then
+					Workspace.FallenPartsDestroyHeight = -2000000
+				end
+			end)
+		elseif Set.Movement and not Set.Movement.AntiVoid and h.Health > 0 then
+			pcall(function()
+				if Workspace.FallenPartsDestroyHeight ~= -500 then
+					Workspace.FallenPartsDestroyHeight = -500
+				end
+			end)
+		end
+
+		if Set.Movement and Set.Movement.NoclipEnabled then
+			for _, pt in ipairs(mC:GetChildren()) do
+				if pt:IsA("BasePart") then
+					pt.CanCollide = false
+				end
+			end
+		end
+	end
+
+	if cCn then
+		if Set.Visuals and Set.Visuals.CrosshairEnabled then
+			cCn.Visible = true
+			cRot = (cRot + (Set.Visuals.CrosshairSpeed or 4)) % 360
+			cCn.Rotation = cRot
+		else
+			cCn.Visible = false
+		end
+	end
+end)
+
+t_i(Conns, rSC)
+RegTQ()
