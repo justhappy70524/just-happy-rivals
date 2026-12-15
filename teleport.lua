@@ -89,6 +89,7 @@ local function GetBestTarget()
 end
 
 local function TT()
+	if Ctx.IsPickingUpDrop then return end
 	if not Set or not Set.Teleport then return end
 	local mC = LP.Character
 	if not mC or not mC:FindFirstChild("HumanoidRootPart") then cTP = nil return end
@@ -172,22 +173,24 @@ t_s(function()
 							break
 						end
 
-						pcall(function()
-							mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-							local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
-							local oRad, oHgt = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
-							local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
+						if not Ctx.IsPickingUpDrop then
+							pcall(function()
+								mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
+								local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
+								local oRad, oHgt = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
+								local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
 
-							local lookCFrame = C_n(combinedPos, tHd.Position)
-							mH.CFrame = lookCFrame
-							if cC then cC.CFrame = lookCFrame end
+								local lookCFrame = C_n(combinedPos, tHd.Position)
+								mH.CFrame = lookCFrame
+								if cC then cC.CFrame = lookCFrame end
 
-							if Set.Teleport.HemiAutoShoot and (o_c() - attackStart) >= shootDelay then
-								VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-								t_w(0.01)
-								VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-							end
-						end)
+								if Set.Teleport.HemiAutoShoot and (o_c() - attackStart) >= shootDelay then
+									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+									t_w(0.01)
+									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+								end
+							end)
+						end
 						t_w(0.02)
 					end
 
@@ -197,16 +200,18 @@ t_s(function()
 
 					while o_c() - voidStart < voidDuration do
 						if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not Set.Teleport.HemiTPEnabled then break end
-						pcall(function()
-							if tH and tH.Parent then
-								local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
-								local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
-								local dSP = tH.Position + V_n(hX, hY, hZ)
-								mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-								mH.CFrame = C_n(dSP, tH.Position)
-								if cC then cC.CFrame = C_n(dSP, tH.Position) end
-							end
-						end)
+						if not Ctx.IsPickingUpDrop then
+							pcall(function()
+								if tH and tH.Parent then
+									local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
+									local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
+									local dSP = tH.Position + V_n(hX, hY, hZ)
+									mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
+									mH.CFrame = C_n(dSP, tH.Position)
+									if cC then cC.CFrame = C_n(dSP, tH.Position) end
+								end
+							end)
+						end
 						t_w(1 / (voidSpeed * 10))
 					end
 				else
@@ -228,42 +233,44 @@ t_s(function()
 	while true do
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
 		if Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
-			pcall(function()
-				local mC = LP.Character
-				local mH = mC and mC:FindFirstChild("HumanoidRootPart")
-				if mH and mC:FindFirstChildOfClass("Humanoid") and mC:FindFirstChildOfClass("Humanoid").Health > 0 then
-					local tgs = {}
-					local pa = Players:GetPlayers()
-					for i = 1, #pa do
-						local p = pa[i]
-						if IsValidEnemy(p) then
-							local tH = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-							if tH then t_i(tgs, tH) end
-						end
-					end
-					if #tgs > 0 then
-						if cIdx > #tgs then cIdx = 1 end
-						local tH = tgs[cIdx]
-						if tH then
-							mH.AssemblyLinearVelocity = V_z
-							mH.AssemblyAngularVelocity = V_z
-							local cC = Workspace.CurrentCamera
-							if cC then
-								local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-								mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
-							else
-								mH.CFrame = C_n(tH.Position) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+			if not Ctx.IsPickingUpDrop then
+				pcall(function()
+					local mC = LP.Character
+					local mH = mC and mC:FindFirstChild("HumanoidRootPart")
+					if mH and mC:FindFirstChildOfClass("Humanoid") and mC:FindFirstChildOfClass("Humanoid").Health > 0 then
+						local tgs = {}
+						local pa = Players:GetPlayers()
+						for i = 1, #pa do
+							local p = pa[i]
+							if IsValidEnemy(p) then
+								local tH = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+								if tH then t_i(tgs, tH) end
 							end
 						end
-						if #tgs > 1 then
-							cIdx = cIdx + 1
+						if #tgs > 0 then
 							if cIdx > #tgs then cIdx = 1 end
-						else
-							cIdx = 1
+							local tH = tgs[cIdx]
+							if tH then
+								mH.AssemblyLinearVelocity = V_z
+								mH.AssemblyAngularVelocity = V_z
+								local cC = Workspace.CurrentCamera
+								if cC then
+									local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+									mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+								else
+									mH.CFrame = C_n(tH.Position) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+								end
+							end
+							if #tgs > 1 then
+								cIdx = cIdx + 1
+								if cIdx > #tgs then cIdx = 1 end
+							else
+								cIdx = 1
+							end
 						end
 					end
-				end
-			end)
+				end)
+			end
 			t_w(1 / (Set.Teleport.MultiTPSpeed or 5))
 		else
 			t_w(0.1)
