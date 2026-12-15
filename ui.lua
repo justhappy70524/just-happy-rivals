@@ -2,466 +2,901 @@ local Ctx = _G.JH_Ctx or {}
 _G.JH_Ctx = Ctx
 
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 
 local LP = Players.LocalPlayer
-local s_f, s_l = string.format, string.lower
-local m_cl, m_fl, m_ro = math.clamp, math.floor, math.round
-local t_i = table.insert
+local m_cl, m_f = math.clamp, math.floor
+local t_i, t_f = table.insert, table.find
 local I_n = Instance.new
 
+Ctx.Set = Ctx.Set or {}
+for k, v in pairs(Ctx.DefaultSet or {}) do
+	if type(v) == "table" then
+		Ctx.Set[k] = Ctx.Set[k] or {}
+		for sK, sV in pairs(v) do
+			if Ctx.Set[k][sK] == nil then
+				Ctx.Set[k][sK] = (type(sV) == "table") and table.clone(sV) or sV
+			end
+		end
+	elseif Ctx.Set[k] == nil then
+		Ctx.Set[k] = v
+	end
+end
 local Set = Ctx.Set
+Ctx.Conns = Ctx.Conns or {}
 local Conns = Ctx.Conns
-local LangDict = Ctx.LangDict or {
-	EN = {
-		Title = "JUST HAPPY HUB",
-		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals",
-		AutoPickup = "Auto Pickup", AutoRespawn = "Auto Respawn", AutoWeaponSwitch = "Slot Spam",
-		BodySpin = "Body Spin", AntiVoid = "Anti Void", Noclip = "Noclip",
-		HemiTP = "Hit & Run + Orbit", AutoShoot = "Auto Shoot", MultiTP = "Multi TP",
-		ESP = "ESP", ESPInfo = "ESP Info", Crosshair = "Crosshair", AutoLoad = "Auto Load",
-		Theme = "Theme", Lang = "Language"
-	},
-	KO = {
-		Title = "JUST HAPPY HUB",
-		Combat = "전투", Movement = "이동", Teleport = "텔레포트", Visuals = "비주얼",
-		AutoPickup = "자동 줍기", AutoRespawn = "오토 리스폰", AutoWeaponSwitch = "슬롯 키 연사",
-		BodySpin = "몸체 회전", AntiVoid = "낙사 방지", Noclip = "노클립",
-		HemiTP = "히트앤런 + 오빗", AutoShoot = "자동 사격", MultiTP = "멀티 TP",
-		ESP = "ESP", ESPInfo = "ESP 정보", Crosshair = "크로스헤어", AutoLoad = "자동 로드",
-		Theme = "테마", Lang = "언어"
-	}
-}
+Ctx.Token = Ctx.Token or math.random(1, 999999)
 
-local Themes = {
+local function GenRndNm()
+	local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	local out = ""
+	local len = math.random(10, 20)
+	for i = 1, len do
+		local idx = math.random(1, #chars)
+		out = out .. string.sub(chars, idx, idx)
+	end
+	return out
+end
+
+local UIParent = nil
+if gethui then
+	pcall(function() UIParent = gethui() end)
+end
+if not UIParent then
+	local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
+	if ok and coreGui then UIParent = coreGui end
+end
+if not UIParent then
+	UIParent = LP:WaitForChild("PlayerGui", 5)
+end
+
+if UIParent then
+	for _, child in ipairs(UIParent:GetChildren()) do
+		if string.find(child.Name, "JH_") or string.find(child.Name, "JustHappy") then
+			pcall(function() child:Destroy() end)
+		end
+	end
+end
+
+local ThemeColors = {
 	Green = Color3.fromRGB(0, 255, 120),
 	Cyan = Color3.fromRGB(0, 255, 255),
 	Red = Color3.fromRGB(255, 85, 85),
 	Purple = Color3.fromRGB(170, 85, 255)
 }
+local ThemeElements = { Sliders = {}, Toggles = {} }
+local UI_Texts = {}
+local pXB, pYB = nil, nil
 
-local function GetGuiParent()
-	local ok, res = pcall(function() return CoreGui end)
-	return (ok and res) or LP:WaitForChild("PlayerGui")
+local function RefreshLanguage()
+	local lang = (Set.Visuals and Set.Visuals.Language) or "KO"
+	local dict = (Ctx.Lang and Ctx.Lang[lang]) or (Ctx.Lang and Ctx.Lang.KO) or {}
+	for _, item in ipairs(UI_Texts) do
+		if item.isTab then
+			item.object.Text = "   " .. (dict[item.key] or item.key)
+		elseif item.isWhitelist then
+			item.object.Text = (dict.Whitelist or "Whitelist ") .. item.index
+		else
+			item.object.Text = dict[item.key] or item.key
+		end
+	end
 end
 
-local function L(key)
-	local lang = (Set and Set.Visuals and Set.Visuals.Language) or "KO"
-	local d = LangDict[lang] or LangDict.KO
-	return d[key] or LangDict.EN[key] or key
+local SavePath = "Just_Happy Premium/JustHappy_Premium_V1_Only.json"
+local function SvC()
+	if writefile then
+		pcall(function()
+			if makefolder then pcall(makefolder, "Just_Happy Premium") end
+			writefile(SavePath, HttpService:JSONEncode(Set))
+		end)
+	end
 end
 
-local ParentGui = GetGuiParent()
-local Accents, LangItems = {}, {}
-
--- 상단 프로필 바
-local ProfileGui = I_n("ScreenGui")
-ProfileGui.Name = "JHProfileGui"
-ProfileGui.ResetOnSpawn = false
-ProfileGui.Parent = ParentGui
-
-local ProfileFrame = I_n("Frame")
-ProfileFrame.Size = UDim2.new(0, 320, 0, 36)
-ProfileFrame.Position = UDim2.new(0.5, -160, 0, 10)
-ProfileFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
-ProfileFrame.BackgroundTransparency = 0.15
-ProfileFrame.BorderSizePixel = 0
-ProfileFrame.Parent = ProfileGui
-I_n("UICorner", ProfileFrame).CornerRadius = UDim.new(0, 8)
-
-local ProfileStroke = I_n("UIStroke")
-ProfileStroke.Thickness = 1.5
-ProfileStroke.Parent = ProfileFrame
-table.insert(Accents, ProfileStroke)
-
-local ProfileLabel = I_n("TextLabel")
-ProfileLabel.Size = UDim2.new(1, -16, 1, 0)
-ProfileLabel.Position = UDim2.new(0, 8, 0, 0)
-ProfileLabel.BackgroundTransparency = 1
-ProfileLabel.Font = Enum.Font.GothamBold
-ProfileLabel.TextSize = 13
-ProfileLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-ProfileLabel.Text = "JH | Just_Happy Premium v1 | Loading..."
-ProfileLabel.Parent = ProfileFrame
-
--- 킬 노티피케이션 컨테이너
-local KillGui = I_n("ScreenGui")
-KillGui.Name = "JHKillGui"
-KillGui.ResetOnSpawn = false
-KillGui.Parent = ParentGui
-
-local KillHolder = I_n("Frame")
-KillHolder.Size = UDim2.new(0, 270, 0, 260)
-KillHolder.Position = UDim2.new(1, -285, 0.5, -130)
-KillHolder.BackgroundTransparency = 1
-KillHolder.Parent = KillGui
-
-local KillList = I_n("UIListLayout")
-KillList.Padding = UDim.new(0, 6)
-KillList.VerticalAlignment = Enum.VerticalAlignment.Bottom
-KillList.Parent = KillHolder
-
--- 크로스헤어 GUI
-local CrosshairGui = I_n("ScreenGui")
-CrosshairGui.Name = "JHCrosshairGui"
-CrosshairGui.ResetOnSpawn = false
-CrosshairGui.Parent = ParentGui
-
-local CrosshairCenter = I_n("Frame")
-CrosshairCenter.Size = UDim2.new(0, 24, 0, 24)
-CrosshairCenter.Position = UDim2.new(0.5, -12, 0.5, -12)
-CrosshairCenter.BackgroundTransparency = 1
-CrosshairCenter.Visible = false
-CrosshairCenter.Parent = CrosshairGui
-
-for i = 0, 3 do
-	local bar = I_n("Frame")
-	bar.Size = UDim2.new(0, 2, 0, 7)
-	bar.Position = UDim2.new(0.5, -1, 0.5, -1)
-	bar.AnchorPoint = Vector2.new(0.5, 1.5)
-	bar.Rotation = i * 90
-	bar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	bar.BorderSizePixel = 0
-	bar.Parent = CrosshairCenter
-	table.insert(Accents, bar)
+local function LdC()
+	if isfile and isfile(SavePath) then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(readfile(SavePath))
+		end)
+		if ok and type(decoded) == "table" then
+			for k, v in pairs(decoded) do
+				if type(v) == "table" and Set[k] then
+					for sK, sV in pairs(v) do
+						Set[k][sK] = sV
+					end
+				else
+					Set[k] = v
+				end
+			end
+			Set.Unloaded = false
+			if type(Set.Combat.Whitelist) ~= "table" then
+				Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
+			end
+			local w = Ctx.Weapons or {}
+			if w.Primary and not t_f(w.Primary, Set.Combat.WeaponSlot1) then Set.Combat.WeaponSlot1 = "Assault Rifle" end
+			if w.Secondary and not t_f(w.Secondary, Set.Combat.WeaponSlot2) then Set.Combat.WeaponSlot2 = "Handgun" end
+			if w.Melee and not t_f(w.Melee, Set.Combat.WeaponSlot3) then Set.Combat.WeaponSlot3 = "Fists" end
+			if w.Utility and not t_f(w.Utility, Set.Combat.WeaponSlot4) then Set.Combat.WeaponSlot4 = "Grenade" end
+			if not Set.Visuals.Language then Set.Visuals.Language = "KO" end
+			if not Set.Teleport.MultiTPSpeed then Set.Teleport.MultiTPSpeed = 5 end
+			if Set.Teleport.HemiShootDelay == nil then Set.Teleport.HemiShootDelay = 0.5 end
+			if Set.Teleport.HemiAutoShoot == nil then Set.Teleport.HemiAutoShoot = true end
+			if Set.Teleport.HemiAttackTime == nil then Set.Teleport.HemiAttackTime = 3 end
+			if Set.Teleport.HemiVoidTime == nil then Set.Teleport.HemiVoidTime = 2 end
+			if Set.Teleport.VoidSpinSpeed == nil then Set.Teleport.VoidSpinSpeed = 7 end
+			if Set.Teleport.HemiOffsetDist == nil then Set.Teleport.HemiOffsetDist = 0.5 end
+			if Ctx.UpdateUI then Ctx.UpdateUI() end
+			RefreshLanguage()
+		end
+	end
 end
 
--- 메인 메뉴 GUI
-local MainGui = I_n("ScreenGui")
-MainGui.Name = "JHMainGui"
-MainGui.ResetOnSpawn = false
-MainGui.Parent = ParentGui
+LdC()
 
-local MainFrame = I_n("Frame")
-MainFrame.Size = UDim2.new(0, 470, 0, 340)
-MainFrame.Position = UDim2.new(0.5, -235, 0.5, -170)
-MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Draggable = true
-MainFrame.Parent = MainGui
-I_n("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local TabButtons = {}
+local PrF, PrS = I_n("Frame"), I_n("UIStroke")
+local FlB, FlS = I_n("TextButton"), I_n("UIStroke")
 
-local MainStroke = I_n("UIStroke")
-MainStroke.Thickness = 1.5
-MainStroke.Parent = MainFrame
-table.insert(Accents, MainStroke)
-
-local Header = I_n("Frame")
-Header.Size = UDim2.new(1, 0, 0, 38)
-Header.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-Header.BorderSizePixel = 0
-Header.Parent = MainFrame
-I_n("UICorner", Header).CornerRadius = UDim.new(0, 10)
-
-local TitleLbl = I_n("TextLabel")
-TitleLbl.Size = UDim2.new(1, -20, 1, 0)
-TitleLbl.Position = UDim2.new(0, 14, 0, 0)
-TitleLbl.BackgroundTransparency = 1
-TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-TitleLbl.Font = Enum.Font.GothamBold
-TitleLbl.TextSize = 14
-TitleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLbl.Text = L("Title")
-TitleLbl.Parent = Header
-table.insert(LangItems, { obj = TitleLbl, key = "Title" })
-
--- 플로팅 토글 버튼
-local ToggleGui = I_n("ScreenGui")
-ToggleGui.Name = "JHToggleGui"
-ToggleGui.ResetOnSpawn = false
-ToggleGui.Parent = ParentGui
-
-local ToggleBtn = I_n("TextButton")
-ToggleBtn.Size = UDim2.new(0, 44, 0, 44)
-ToggleBtn.Position = UDim2.new(0, 16, 0.5, -22)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-ToggleBtn.Text = "JH"
-ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.TextSize = 13
-ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleBtn.Active = true
-ToggleBtn.Draggable = true
-ToggleBtn.Parent = ToggleGui
-I_n("UICorner", ToggleBtn).CornerRadius = UDim.new(1, 0)
-local ToggleStroke = I_n("UIStroke", ToggleBtn)
-ToggleStroke.Thickness = 1.5
-table.insert(Accents, ToggleStroke)
-
-local function SetMenuVisible(v)
-	MainFrame.Visible = v
+local function UpdUIFunc()
+	pcall(function()
+		local accent = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+		PrS.Color = accent
+		FlS.Color = accent
+		FlB.TextColor3 = accent
+		PrF.Visible = Set.Visuals.ProfileVisible
+		for _, btn in pairs(TabButtons) do
+			if btn.BackgroundColor3 == Color3.fromRGB(40, 40, 40) then
+				btn.TextColor3 = accent
+			end
+		end
+		for _, sliderFill in ipairs(ThemeElements.Sliders) do
+			if sliderFill and sliderFill.Parent then
+				sliderFill.BackgroundColor3 = accent
+			end
+		end
+		for _, tog in ipairs(ThemeElements.Toggles) do
+			if tog.bg and tog.bg.Parent and tog.stateFunc() then
+				TweenService:Create(tog.bg, TweenInfo.new(0.3, Enum.EasingStyle.Quad), { BackgroundColor3 = accent }):Play()
+			end
+		end
+	end)
 end
-ToggleBtn.MouseButton1Click:Connect(function() SetMenuVisible(not MainFrame.Visible) end)
-t_i(Conns, UserInputService.InputBegan:Connect(function(inp, gp)
-	if not gp and inp.KeyCode == Enum.KeyCode.RightShift then
-		SetMenuVisible(not MainFrame.Visible)
+
+local function MDrag(frame, handle)
+	local dragging, dragStart, startPos
+	local bC = handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+	local cC = UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			local nX, nY = startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y
+			frame.Position = UDim2.new(startPos.X.Scale, nX, startPos.Y.Scale, nY)
+			if frame == PrF then
+				Set.Visuals.ProfileX = nX
+				Set.Visuals.ProfileY = nY
+				if pXB and pYB and not UserInputService:GetFocusedTextBox() then
+					pXB.Text = tostring(nX)
+					pYB.Text = tostring(nY)
+				end
+			end
+		end
+	end)
+	local eC = UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	t_i(Conns, bC)
+	t_i(Conns, cC)
+	t_i(Conns, eC)
+end
+
+local PrG = I_n("ScreenGui")
+PrG.Name = "JH_PrG_" .. GenRndNm()
+PrG.ResetOnSpawn = false
+PrG.IgnoreGuiInset = true
+PrG.Parent = UIParent
+
+PrF.Name = "JH_PrF_" .. GenRndNm()
+PrF.Size = UDim2.new(0, 330, 0, 36)
+PrF.Position = UDim2.new(0, Set.Visuals.ProfileX, 0, Set.Visuals.ProfileY)
+PrF.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+PrF.BorderSizePixel = 0
+PrF.Parent = PrG
+I_n("UICorner", PrF).CornerRadius = UDim.new(0, 6)
+PrS.Thickness = 1.5
+PrS.Parent = PrF
+
+local PrT = I_n("TextLabel")
+PrT.Size = UDim2.new(1, -24, 1, 0)
+PrT.Position = UDim2.new(0, 12, 0, 0)
+PrT.BackgroundTransparency = 1
+PrT.TextColor3 = Color3.fromRGB(255, 255, 255)
+PrT.TextSize = 14
+PrT.Font = Enum.Font.SourceSansBold
+PrT.TextXAlignment = Enum.TextXAlignment.Left
+PrT.Text = "JH | Just_Happy Premium v1 | Loading..."
+PrT.Parent = PrF
+MDrag(PrF, PrF)
+
+local MG = I_n("ScreenGui")
+MG.Name = "JH_MG_" .. GenRndNm()
+MG.ResetOnSpawn = false
+MG.IgnoreGuiInset = true
+MG.Parent = UIParent
+
+local MF = I_n("Frame")
+MF.Name = "JH_MainFrame"
+MF.Size = UDim2.new(0, 550, 0, 380)
+MF.Position = UDim2.new(0.5, -275, 0.5, -190)
+MF.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+MF.BorderSizePixel = 0
+MF.Visible = false
+MF.Parent = MG
+I_n("UICorner", MF).CornerRadius = UDim.new(0, 8)
+
+local TB = I_n("Frame")
+TB.Size = UDim2.new(1, 0, 0, 40)
+TB.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+TB.BorderSizePixel = 0
+TB.Parent = MF
+I_n("UICorner", TB).CornerRadius = UDim.new(0, 8)
+
+local TL = I_n("TextLabel")
+TL.Size = UDim2.new(1, -20, 1, 0)
+TL.Position = UDim2.new(0, 15, 0, 0)
+TL.BackgroundTransparency = 1
+TL.Text = "Just_Happy Premium v1 (Rivals Special)"
+TL.TextColor3 = Color3.fromRGB(255, 255, 255)
+TL.TextSize = 14
+TL.Font = Enum.Font.SourceSansBold
+TL.TextXAlignment = Enum.TextXAlignment.Left
+TL.Parent = TB
+
+local MFv = false
+local function TogM()
+	MFv = not MFv
+	MF.Visible = MFv
+	if MFv then
+		MF.Size = UDim2.new(0, 500, 0, 350)
+		TweenService:Create(MF, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 550, 0, 380) }):Play()
+	end
+end
+
+t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
+	if not gp and input.KeyCode == Enum.KeyCode.RightShift then
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		TogM()
 	end
 end))
+MDrag(MF, TB)
 
--- 탭 바 및 페이지 생성
-local TabBar = I_n("Frame")
-TabBar.Size = UDim2.new(0, 118, 1, -48)
-TabBar.Position = UDim2.new(0, 10, 0, 44)
-TabBar.BackgroundTransparency = 1
-TabBar.Parent = MainFrame
+local TG = I_n("ScreenGui")
+TG.Name = "JH_TG_" .. GenRndNm()
+TG.ResetOnSpawn = false
+TG.IgnoreGuiInset = true
+TG.Parent = UIParent
 
-local TabLayout = I_n("UIListLayout", TabBar)
-TabLayout.Padding = UDim.new(0, 6)
+FlB.Size = UDim2.new(0, 45, 0, 45)
+FlB.Position = UDim2.new(0, 20, 0, 140)
+FlB.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+FlB.Text = "JH"
+FlB.Font = Enum.Font.SourceSansBold
+FlB.TextSize = 16
+FlB.Parent = TG
+I_n("UICorner", FlB).CornerRadius = UDim.new(0, 25)
+FlS.Thickness = 2
+FlS.Parent = FlB
+MDrag(FlB, FlB)
+t_i(Conns, FlB.Activated:Connect(TogM))
 
-local ContentHolder = I_n("Frame")
-ContentHolder.Size = UDim2.new(1, -144, 1, -50)
-ContentHolder.Position = UDim2.new(0, 134, 0, 44)
-ContentHolder.BackgroundTransparency = 1
-ContentHolder.Parent = MainFrame
+local TC = I_n("Frame")
+TC.Size = UDim2.new(0, 130, 1, -40)
+TC.Position = UDim2.new(0, 0, 0, 40)
+TC.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+TC.BorderSizePixel = 0
+TC.Parent = MF
 
-local Pages, TabButtons = {}, {}
+local CC = I_n("Frame")
+CC.Size = UDim2.new(1, -130, 1, -40)
+CC.Position = UDim2.new(0, 130, 0, 40)
+CC.BackgroundTransparency = 1
+CC.Parent = MF
 
-local function CreatePage(name)
-	local page = I_n("ScrollingFrame")
-	page.Size = UDim2.new(1, 0, 1, 0)
-	page.CanvasSize = UDim2.new(0, 0, 0, 0)
-	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	page.ScrollBarThickness = 3
-	page.BackgroundTransparency = 1
-	page.Visible = false
-	page.Parent = ContentHolder
-
-	local layout = I_n("UIListLayout", page)
-	layout.Padding = UDim.new(0, 6)
-	Pages[name] = page
-	return page
-end
-
-local function SelectTab(name)
-	for k, p in pairs(Pages) do p.Visible = (k == name) end
-	for k, b in pairs(TabButtons) do
-		b.BackgroundColor3 = (k == name) and Color3.fromRGB(45, 45, 56) or Color3.fromRGB(28, 28, 34)
-	end
-end
-
-local function AddTab(key)
-	local btn = I_n("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 32)
-	btn.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(235, 235, 245)
-	btn.Text = L(key)
-	btn.Parent = TabBar
-	I_n("UICorner", btn).CornerRadius = UDim.new(0, 6)
-	TabButtons[key] = btn
-	table.insert(LangItems, { obj = btn, key = key })
-	local page = CreatePage(key)
-	btn.MouseButton1Click:Connect(function() SelectTab(key) end)
-	return page
-end
-
-local function AddToggle(page, key, getter, setter)
-	local row = I_n("TextButton")
-	row.Size = UDim2.new(1, -4, 0, 32)
-	row.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-	row.Text = ""
-	row.Parent = page
-	I_n("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-	local lbl = I_n("TextLabel")
-	lbl.Size = UDim2.new(1, -64, 1, 0)
-	lbl.Position = UDim2.new(0, 10, 0, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Font = Enum.Font.Gotham
-	lbl.TextSize = 12
-	lbl.TextColor3 = Color3.fromRGB(240, 240, 245)
-	lbl.Text = L(key)
-	lbl.Parent = row
-	table.insert(LangItems, { obj = lbl, key = key })
-
-	local badge = I_n("TextLabel")
-	badge.Size = UDim2.new(0, 44, 0, 20)
-	badge.Position = UDim2.new(1, -52, 0.5, -10)
-	badge.Font = Enum.Font.GothamBold
-	badge.TextSize = 10
-	badge.TextColor3 = Color3.fromRGB(255, 255, 255)
-	badge.Parent = row
-	I_n("UICorner", badge).CornerRadius = UDim.new(0, 5)
-
-	local function Refresh()
-		local on = getter()
-		badge.Text = on and "ON" or "OFF"
-		badge.BackgroundColor3 = on and Color3.fromRGB(45, 165, 95) or Color3.fromRGB(70, 70, 82)
-	end
-	Refresh()
-
-	row.MouseButton1Click:Connect(function()
-		setter(not getter())
-		Refresh()
+local Pnls = {}
+local function MkPnl(name)
+	local p = I_n("ScrollingFrame")
+	p.Size = UDim2.new(1, 0, 1, 0)
+	p.Position = UDim2.new(0, 0, 0, 0)
+	p.BackgroundTransparency = 1
+	p.ScrollBarThickness = 3
+	p.Visible = false
+	p.Parent = CC
+	local l = I_n("UIListLayout")
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Padding = UDim.new(0, 8)
+	l.Parent = p
+	local pd = I_n("UIPadding")
+	pd.PaddingTop = UDim.new(0, 12)
+	pd.PaddingBottom = UDim.new(0, 12)
+	pd.PaddingLeft = UDim.new(0, 12)
+	pd.PaddingRight = UDim.new(0, 12)
+	pd.Parent = p
+	l:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		p.CanvasSize = UDim2.new(0, 0, 0, l.AbsoluteContentSize.Y + 24)
 	end)
+	Pnls[name] = p
+	return p
 end
 
-local function AddSlider(page, labelText, minV, maxV, step, getter, setter)
-	local frame = I_n("Frame")
-	frame.Size = UDim2.new(1, -4, 0, 42)
-	frame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-	frame.Parent = page
-	I_n("UICorner", frame).CornerRadius = UDim.new(0, 6)
+local cPnl, mPnl, tPnl, vPnl, cfPnl = MkPnl("Combat"), MkPnl("Movement"), MkPnl("Teleport"), MkPnl("Visuals"), MkPnl("Config")
 
-	local lbl = I_n("TextLabel")
-	lbl.Size = UDim2.new(1, -16, 0, 18)
-	lbl.Position = UDim2.new(0, 8, 0, 2)
-	lbl.BackgroundTransparency = 1
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Font = Enum.Font.Gotham
-	lbl.TextSize = 11
-	lbl.TextColor3 = Color3.fromRGB(220, 220, 230)
-	lbl.Parent = frame
-
-	local bar = I_n("Frame")
-	bar.Size = UDim2.new(1, -20, 0, 6)
-	bar.Position = UDim2.new(0, 10, 0, 26)
-	bar.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
-	bar.Parent = frame
-	I_n("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-	local fill = I_n("Frame")
-	fill.Size = UDim2.new(0, 0, 1, 0)
-	fill.BackgroundColor3 = Color3.fromRGB(0, 255, 120)
-	fill.Parent = bar
-	I_n("UICorner", fill).CornerRadius = UDim.new(1, 0)
-	table.insert(Accents, fill)
-
-	local function SetFromX(x)
-		local alpha = m_cl((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
-		local raw = minV + (maxV - minV) * alpha
-		local snapped = m_ro(raw / step) * step
-		snapped = m_cl(snapped, minV, maxV)
-		setter(snapped)
-		fill.Size = UDim2.new(m_cl((snapped - minV) / math.max(0.0001, maxV - minV), 0, 1), 0, 1, 0)
-		lbl.Text = s_f("%s: %s", labelText, tostring(snapped))
+local function SwT(tabName)
+	for n, p in pairs(Pnls) do
+		p.Visible = (n == tabName)
 	end
+	local accent = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+	for n, btn in pairs(TabButtons) do
+		if n == tabName then
+			TweenService:Create(btn, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(40, 40, 40), TextColor3 = accent }):Play()
+		else
+			TweenService:Create(btn, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(25, 25, 25), TextColor3 = Color3.fromRGB(160, 160, 160) }):Play()
+		end
+	end
+end
+
+local tCnt = 0
+local function AddTB(tabName)
+	local b = I_n("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 40)
+	b.Position = UDim2.new(0, 0, 0, tCnt * 40)
+	b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	b.BorderSizePixel = 0
+	b.Text = "   " .. tabName
+	b.TextColor3 = Color3.fromRGB(160, 160, 160)
+	b.TextSize = 14
+	b.Font = Enum.Font.SourceSansBold
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.Parent = TC
+	t_i(Conns, b.Activated:Connect(function() SwT(tabName) end))
+	TabButtons[tabName] = b
+	t_i(UI_Texts, { object = b, key = tabName, isTab = true })
+	tCnt = tCnt + 1
+end
+
+AddTB("Combat")
+AddTB("Movement")
+AddTB("Teleport")
+AddTB("Visuals")
+AddTB("Config")
+SwT("Combat")
+
+local function MkC(parent, h)
+	local c = I_n("Frame")
+	c.Size = UDim2.new(1, 0, 0, h)
+	c.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	c.Parent = parent
+	I_n("UICorner", c).CornerRadius = UDim.new(0, 6)
+	return c
+end
+
+local function ATg(parent, key, defaultVal, onChanged)
+	local f = MkC(parent, 45)
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(0.7, 0, 1, 0)
+	l.Position = UDim2.new(0, 12, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = key
+	l.TextColor3 = Color3.fromRGB(220, 220, 220)
+	l.TextSize = 14
+	l.Font = Enum.Font.SourceSansBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+
+	local tb = I_n("TextButton")
+	tb.Size = UDim2.new(0, 50, 0, 26)
+	tb.Position = UDim2.new(1, -62, 0.5, -13)
+	tb.AutoButtonColor = false
+	tb.Text = ""
+	tb.Parent = f
+	I_n("UICorner", tb).CornerRadius = UDim.new(1, 0)
+
+	local kb = I_n("Frame")
+	kb.Size = UDim2.new(0, 20, 0, 20)
+	kb.Position = defaultVal and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+	kb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	kb.Parent = tb
+	I_n("UICorner", kb).CornerRadius = UDim.new(1, 0)
+
+	local st = defaultVal
+	local accent = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+	tb.BackgroundColor3 = st and accent or Color3.fromRGB(45, 45, 45)
+	t_i(ThemeElements.Toggles, { bg = tb, stateFunc = function() return st end })
+	t_i(UI_Texts, { object = l, key = key })
+
+	t_i(Conns, tb.Activated:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		st = not st
+		local tC = st and (ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)) or Color3.fromRGB(45, 45, 45)
+		local tP = st and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+		TweenService:Create(tb, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = tC }):Play()
+		TweenService:Create(kb, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = tP }):Play()
+		onChanged(st)
+	end))
+	return tb
+end
+
+local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step)
+	step = step or 1
+	local f = MkC(parent, 55)
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(0.5, 0, 0, 25)
+	l.Position = UDim2.new(0, 12, 0, 5)
+	l.BackgroundTransparency = 1
+	l.Text = key
+	l.TextColor3 = Color3.fromRGB(220, 220, 220)
+	l.TextSize = 14
+	l.Font = Enum.Font.SourceSansBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+
+	local vBox = I_n("TextBox")
+	vBox.Size = UDim2.new(0, 70, 0, 24)
+	vBox.Position = UDim2.new(1, -82, 0, 5)
+	vBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	vBox.Text = tostring(defaultV)
+	vBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+	vBox.TextSize = 14
+	vBox.Font = Enum.Font.SourceSansBold
+	vBox.Parent = f
+	I_n("UICorner", vBox).CornerRadius = UDim.new(0, 4)
+
+	local sb = I_n("Frame")
+	sb.Size = UDim2.new(1, -24, 0, 6)
+	sb.Position = UDim2.new(0, 12, 0, 35)
+	sb.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	sb.BorderSizePixel = 0
+	sb.Parent = f
+	I_n("UICorner", sb).CornerRadius = UDim.new(1, 0)
+
+	local sf = I_n("Frame")
+	sf.Size = UDim2.new(m_cl((defaultV - minV) / (maxV - minV), 0, 1), 0, 1, 0)
+	sf.BackgroundColor3 = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+	sf.BorderSizePixel = 0
+	sf.Parent = sb
+	I_n("UICorner", sf).CornerRadius = UDim.new(1, 0)
+
+	t_i(ThemeElements.Sliders, sf)
+	t_i(UI_Texts, { object = l, key = key })
+
+	local kb = I_n("Frame")
+	kb.Size = UDim2.new(0, 14, 0, 14)
+	kb.Position = UDim2.new(1, -7, 0.5, -7)
+	kb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	kb.Parent = sf
+	I_n("UICorner", kb).CornerRadius = UDim.new(1, 0)
 
 	local dragging = false
-	bar.InputBegan:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+	local function UpdateVal(vl)
+		vl = m_cl(vl, minV, maxV)
+		vl = m_f(vl / step + 0.5) * step
+		if step < 1 then vl = tonumber(string.format("%.1f", vl)) end
+		local dt = m_cl((vl - minV) / (maxV - minV), 0, 1)
+		sf.Size = UDim2.new(dt, 0, 1, 0)
+		vBox.Text = tostring(vl)
+		onChanged(vl)
+	end
+
+	local function OnSlide(input)
+		local dt = m_cl((input.Position.X - sb.AbsolutePosition.X) / sb.AbsoluteSize.X, 0, 1)
+		UpdateVal(minV + ((maxV - minV) * dt))
+	end
+
+	t_i(Conns, sb.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
-			SetFromX(inp.Position.X)
-		end
-	end)
-	t_i(Conns, UserInputService.InputEnded:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-	end))
-	t_i(Conns, UserInputService.InputChanged:Connect(function(inp)
-		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			SetFromX(inp.Position.X)
+			OnSlide(input)
 		end
 	end))
-
-	local initV = getter() or minV
-	fill.Size = UDim2.new(m_cl((initV - minV) / math.max(0.0001, maxV - minV), 0, 1), 0, 1, 0)
-	lbl.Text = s_f("%s: %s", labelText, tostring(initV))
-end
-
--- 페이지 구성
-local pCombat = AddTab("Combat")
-local pMove = AddTab("Movement")
-local pTP = AddTab("Teleport")
-local pVis = AddTab("Visuals")
-
-Set.Combat = Set.Combat or {}
-Set.Movement = Set.Movement or {}
-Set.Teleport = Set.Teleport or {}
-Set.Visuals = Set.Visuals or {}
-
-AddToggle(pCombat, "AutoWeaponSwitch", function() return Set.Movement.AutoWeaponSwitch end, function(v) Set.Movement.AutoWeaponSwitch = v end)
-AddSlider(pCombat, "Weapon Slot", 1, 4, 1, function() return Set.Movement.WeaponSlotIndex or 1 end, function(v) Set.Movement.WeaponSlotIndex = v end)
-
-AddToggle(pMove, "AutoPickup", function() return Set.AutoPickup ~= false end, function(v) Set.AutoPickup = v end)
-AddSlider(pMove, "Pickup HP %", 0.1, 1.0, 0.05, function() return Set.PickupHpThreshold or 0.7 end, function(v) Set.PickupHpThreshold = v end)
-AddToggle(pMove, "AutoRespawn", function() return Set.Movement.AutoRespawn end, function(v) Set.Movement.AutoRespawn = v end)
-AddToggle(pMove, "BodySpin", function() return Set.Movement.BodySpin end, function(v) Set.Movement.BodySpin = v end)
-AddSlider(pMove, "Spin Speed", 1, 30, 1, function() return Set.Movement.BodySpinSpeed or 10 end, function(v) Set.Movement.BodySpinSpeed = v end)
-AddToggle(pMove, "AntiVoid", function() return Set.Movement.AntiVoid end, function(v) Set.Movement.AntiVoid = v end)
-AddToggle(pMove, "Noclip", function() return Set.Movement.NoclipEnabled end, function(v) Set.Movement.NoclipEnabled = v end)
-
-AddToggle(pTP, "HemiTP", function() return Set.Teleport.HemiTPEnabled end, function(v) Set.Teleport.HemiTPEnabled = v end)
-AddToggle(pTP, "AutoShoot", function() return Set.Teleport.HemiAutoShoot end, function(v) Set.Teleport.HemiAutoShoot = v end)
-AddSlider(pTP, "Orbit Speed", 5, 60, 1, function() return Set.Teleport.OrbitSpeed or 25 end, function(v) Set.Teleport.OrbitSpeed = v end)
-AddSlider(pTP, "Orbit Radius", 2, 25, 1, function() return Set.Teleport.OrbitRadius or 7 end, function(v) Set.Teleport.OrbitRadius = v end)
-AddSlider(pTP, "Orbit Height", -10, 25, 1, function() return Set.Teleport.OrbitHeight or 10 end, function(v) Set.Teleport.OrbitHeight = v end)
-AddToggle(pTP, "MultiTP", function() return Set.Teleport.MultiTPEnabled end, function(v) Set.Teleport.MultiTPEnabled = v end)
-
-AddToggle(pVis, "ESP", function() return Set.Visuals.ESPEnabled end, function(v) Set.Visuals.ESPEnabled = v end)
-AddToggle(pVis, "ESPInfo", function() return Set.Visuals.ESPInfoEnabled end, function(v) Set.Visuals.ESPInfoEnabled = v end)
-AddToggle(pVis, "Crosshair", function() return Set.Visuals.CrosshairEnabled end, function(v) Set.Visuals.CrosshairEnabled = v end)
-AddToggle(pVis, "AutoLoad", function() return Set.Visuals.AutoScriptLoad end, function(v) Set.Visuals.AutoScriptLoad = v end)
-
--- 테마 및 언어 전환 버튼
-local themeOrder = { "Green", "Cyan", "Red", "Purple" }
-local themeBtn = I_n("TextButton")
-themeBtn.Size = UDim2.new(1, -4, 0, 32)
-themeBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
-themeBtn.Font = Enum.Font.GothamSemibold
-themeBtn.TextSize = 12
-themeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-themeBtn.Parent = pVis
-I_n("UICorner", themeBtn).CornerRadius = UDim.new(0, 6)
-
-local function ApplyTheme()
-	local col = Themes[Set.Visuals.ThemeColor] or Themes.Green
-	themeBtn.Text = L("Theme") .. ": " .. tostring(Set.Visuals.ThemeColor or "Green")
-	for _, item in ipairs(Accents) do
-		if item:IsA("UIStroke") then
-			item.Color = col
-		elseif item:IsA("Frame") then
-			item.BackgroundColor3 = col
+	t_i(Conns, UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			OnSlide(input)
 		end
-	end
+	end))
+	t_i(Conns, UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+	t_i(Conns, vBox.FocusLost:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		local num = tonumber(vBox.Text)
+		if num then UpdateVal(num) else vBox.Text = tostring(defaultV) end
+	end))
 end
 
-local function ApplyLang()
-	TitleLbl.Text = L("Title")
-	themeBtn.Text = L("Theme") .. ": " .. tostring(Set.Visuals.ThemeColor or "Green")
-	for _, entry in ipairs(LangItems) do
-		entry.obj.Text = L(entry.key)
+local function ATB(parent, key, defaultV, onEdited, isWL, wlIdx)
+	local f = MkC(parent, 40)
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(0, 250, 1, 0)
+	l.Position = UDim2.new(0, 12, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = isWL and ("Whitelist " .. wlIdx) or key
+	l.TextColor3 = Color3.fromRGB(220, 220, 220)
+	l.TextSize = 14
+	l.Font = Enum.Font.SourceSansBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+
+	local bx = I_n("TextBox")
+	bx.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	bx.Text = tostring(defaultV)
+	bx.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bx.TextSize = 12
+	bx.Font = Enum.Font.SourceSans
+	bx.Parent = f
+	I_n("UICorner", bx).CornerRadius = UDim.new(0, 4)
+
+	if isWL then
+		bx.Size = UDim2.new(0, 90, 0, 24)
+		bx.Position = UDim2.new(1, -117, 0.5, -12)
+		local btnL = I_n("TextButton")
+		btnL.Size = UDim2.new(0, 20, 0, 24)
+		btnL.Position = UDim2.new(1, -142, 0.5, -12)
+		btnL.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+		btnL.Text = "<"
+		btnL.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btnL.Font = Enum.Font.SourceSansBold
+		btnL.TextSize = 14
+		btnL.Parent = f
+		I_n("UICorner", btnL).CornerRadius = UDim.new(0, 4)
+
+		local btnR = I_n("TextButton")
+		btnR.Size = UDim2.new(0, 20, 0, 24)
+		btnR.Position = UDim2.new(1, -22, 0.5, -12)
+		btnR.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+		btnR.Text = ">"
+		btnR.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btnR.Font = Enum.Font.SourceSansBold
+		btnR.TextSize = 14
+		btnR.Parent = f
+		I_n("UICorner", btnR).CornerRadius = UDim.new(0, 4)
+
+		local function cyclePlayer(dir)
+			local plrs = Players:GetPlayers()
+			local names = { "" }
+			for i = 1, #plrs do
+				if plrs[i] ~= LP then t_i(names, plrs[i].Name) end
+			end
+			local curIdx = t_f(names, bx.Text) or 1
+			local nextIdx = curIdx + dir
+			if nextIdx > #names then nextIdx = 1 end
+			if nextIdx < 1 then nextIdx = #names end
+			bx.Text = names[nextIdx]
+			onEdited(bx.Text)
+		end
+
+		t_i(Conns, btnL.Activated:Connect(function() cyclePlayer(-1) end))
+		t_i(Conns, btnR.Activated:Connect(function() cyclePlayer(1) end))
+	else
+		bx.Size = UDim2.new(0, 130, 0, 24)
+		bx.Position = UDim2.new(1, -142, 0.5, -12)
 	end
+
+	t_i(UI_Texts, { object = l, key = key, isWhitelist = isWL, index = wlIdx })
+	t_i(Conns, bx.FocusLost:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		onEdited(bx.Text)
+	end))
+	return bx
 end
 
-themeBtn.MouseButton1Click:Connect(function()
-	local idx = 1
-	for i, name in ipairs(themeOrder) do
-		if name == Set.Visuals.ThemeColor then idx = i break end
+local function ATBTarget(parent, key, defaultV, onEdited)
+	local f = MkC(parent, 40)
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(0, 220, 1, 0)
+	l.Position = UDim2.new(0, 12, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = key
+	l.TextColor3 = Color3.fromRGB(220, 220, 220)
+	l.TextSize = 14
+	l.Font = Enum.Font.SourceSansBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+
+	local bx = I_n("TextBox")
+	bx.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	bx.Text = tostring(defaultV)
+	bx.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bx.TextSize = 12
+	bx.Font = Enum.Font.SourceSans
+	bx.Size = UDim2.new(0, 90, 0, 24)
+	bx.Position = UDim2.new(1, -117, 0.5, -12)
+	bx.Parent = f
+	I_n("UICorner", bx).CornerRadius = UDim.new(0, 4)
+
+	local btnL = I_n("TextButton")
+	btnL.Size = UDim2.new(0, 20, 0, 24)
+	btnL.Position = UDim2.new(1, -142, 0.5, -12)
+	btnL.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+	btnL.Text = "<"
+	btnL.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btnL.Font = Enum.Font.SourceSansBold
+	btnL.TextSize = 14
+	btnL.Parent = f
+	I_n("UICorner", btnL).CornerRadius = UDim.new(0, 4)
+
+	local btnR = I_n("TextButton")
+	btnR.Size = UDim2.new(0, 20, 0, 24)
+	btnR.Position = UDim2.new(1, -22, 0.5, -12)
+	btnR.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+	btnR.Text = ">"
+	btnR.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btnR.Font = Enum.Font.SourceSansBold
+	btnR.TextSize = 14
+	btnR.Parent = f
+	I_n("UICorner", btnR).CornerRadius = UDim.new(0, 4)
+
+	local function cyclePlayer(dir)
+		local plrs = Players:GetPlayers()
+		local names = { "" }
+		for i = 1, #plrs do
+			if plrs[i] ~= LP then t_i(names, plrs[i].Name) end
+		end
+		local curIdx = t_f(names, bx.Text) or 1
+		local nextIdx = curIdx + dir
+		if nextIdx > #names then nextIdx = 1 end
+		if nextIdx < 1 then nextIdx = #names end
+		bx.Text = names[nextIdx]
+		onEdited(bx.Text)
 	end
-	Set.Visuals.ThemeColor = themeOrder[(idx % #themeOrder) + 1]
-	ApplyTheme()
+
+	t_i(Conns, btnL.Activated:Connect(function() cyclePlayer(-1) end))
+	t_i(Conns, btnR.Activated:Connect(function() cyclePlayer(1) end))
+	t_i(UI_Texts, { object = l, key = key })
+	t_i(Conns, bx.FocusLost:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		onEdited(bx.Text)
+	end))
+	return bx
+end
+
+local function AAB(parent, key, onClick)
+	local f = MkC(parent, 40)
+	local b = I_n("TextButton")
+	b.Size = UDim2.new(1, -24, 1, -12)
+	b.Position = UDim2.new(0, 12, 0.5, -14)
+	b.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+	b.Text = key
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.Font = Enum.Font.SourceSansBold
+	b.TextSize = 13
+	b.Parent = f
+	I_n("UICorner", b).CornerRadius = UDim.new(0, 4)
+	t_i(UI_Texts, { object = b, key = key })
+	t_i(Conns, b.Activated:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		TweenService:Create(b, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { BackgroundColor3 = Color3.fromRGB(80, 80, 80) }):Play()
+		onClick()
+	end))
+	return b
+end
+
+local function ACB(parent, key, options, defaultVal, onChanged)
+	local f = MkC(parent, 40)
+	local l = I_n("TextLabel")
+	l.Size = UDim2.new(0.5, 0, 1, 0)
+	l.Position = UDim2.new(0, 12, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = key
+	l.TextColor3 = Color3.fromRGB(220, 220, 220)
+	l.TextSize = 14
+	l.Font = Enum.Font.SourceSansBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+
+	local b = I_n("TextButton")
+	b.Size = UDim2.new(0, 110, 0, 24)
+	b.Position = UDim2.new(1, -122, 0.5, -12)
+	b.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	b.Text = tostring(defaultVal)
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.Font = Enum.Font.SourceSansBold
+	b.TextSize = 12
+	b.Parent = f
+	I_n("UICorner", b).CornerRadius = UDim.new(0, 4)
+
+	t_i(UI_Texts, { object = l, key = key })
+	local cI = t_f(options, defaultVal) or 1
+	b.Text = options[cI] or tostring(defaultVal)
+
+	t_i(Conns, b.Activated:Connect(function()
+		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		cI = cI + 1
+		if cI > #options then cI = 1 end
+		b.Text = options[cI]
+		onChanged(options[cI])
+	end))
+	return b
+end
+
+local Wep = Ctx.Weapons or {}
+ATg(cPnl, "TeamCheck", Set.Combat.TeamCheck, function(v) Set.Combat.TeamCheck = v end)
+ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, Set.Combat.TargetPart, function(v) Set.Combat.TargetPart = v end)
+for i = 1, 10 do
+	ATB(cPnl, "Whitelist", Set.Combat.Whitelist[i] or "", function(v) Set.Combat.Whitelist[i] = v end, true, i)
+end
+ATg(cPnl, "AutoPick", Set.Combat.AutoPickWeapons, function(v)
+	Set.Combat.AutoPickWeapons = v
+	if v and Ctx.PickWeapons then Ctx.PickWeapons() end
+end)
+ACB(cPnl, "Slot1", Wep.Primary or { "Assault Rifle", "None" }, Set.Combat.WeaponSlot1, function(v) Set.Combat.WeaponSlot1 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
+ACB(cPnl, "Slot2", Wep.Secondary or { "Handgun", "None" }, Set.Combat.WeaponSlot2, function(v) Set.Combat.WeaponSlot2 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
+ACB(cPnl, "Slot3", Wep.Melee or { "Fists", "None" }, Set.Combat.WeaponSlot3, function(v) Set.Combat.WeaponSlot3 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
+ACB(cPnl, "Slot4", Wep.Utility or { "Grenade", "None" }, Set.Combat.WeaponSlot4, function(v) Set.Combat.WeaponSlot4 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
+
+ATg(mPnl, "Noclip", Set.Movement.NoclipEnabled, function(v) Set.Movement.NoclipEnabled = v end)
+ATg(mPnl, "AntiVoid", Set.Movement.AntiVoid, function(v) Set.Movement.AntiVoid = v end)
+ATg(mPnl, "AutoRespawn", Set.Movement.AutoRespawn, function(v) Set.Movement.AutoRespawn = v end)
+ATg(mPnl, "AutoWeaponSwitch", Set.Movement.AutoWeaponSwitch, function(v) Set.Movement.AutoWeaponSwitch = v end)
+ACB(mPnl, "WeaponSwitchSlot", { "1", "2", "3", "4" }, Set.Movement.WeaponSlotIndex, function(v) Set.Movement.WeaponSlotIndex = v end)
+ATg(mPnl, "BodySpin", Set.Movement.BodySpin, function(v) Set.Movement.BodySpin = v end)
+ASlWithInput(mPnl, "BodySpinSpeed", 1, 50, Set.Movement.BodySpinSpeed, function(v) Set.Movement.BodySpinSpeed = v end, 1)
+ACB(mPnl, "BodySpinDir", { "Right", "Left" }, Set.Movement.BodySpinDir, function(v) Set.Movement.BodySpinDir = v end)
+ATg(mPnl, "AutoJoin", Set.Matchmaking.AutoJoin, function(v)
+	Set.Matchmaking.AutoJoin = v
+	if v and Ctx.JoinMatch then task.spawn(Ctx.JoinMatch) end
+end)
+ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경쟁 2v2", "경쟁 3v3" }, Set.Matchmaking.Mode, function(v) Set.Matchmaking.Mode = v end)
+
+ATB(tPnl, "TargetName", Set.Teleport.TargetPlayerName, function(v) Set.Teleport.TargetPlayerName = v end)
+AAB(tPnl, "ImmediateTP", function() if Ctx.ImmediateTP then Ctx.ImmediateTP() end end)
+ATg(tPnl, "LoopTP", Set.Teleport.LoopTPTo, function(v) Set.Teleport.LoopTPTo = v end)
+ATg(tPnl, "Orbit", Set.Teleport.OrbitTP, function(v) Set.Teleport.OrbitTP = v end)
+ASlWithInput(tPnl, "OrbitRad", 1, 30, Set.Teleport.OrbitRadius, function(v) Set.Teleport.OrbitRadius = v end, 1)
+ASlWithInput(tPnl, "OrbitH", -20, 50, Set.Teleport.OrbitHeight, function(v) Set.Teleport.OrbitHeight = v end, 1)
+ASlWithInput(tPnl, "OrbitSp", 1, 100, Set.Teleport.OrbitSpeed, function(v) Set.Teleport.OrbitSpeed = v end, 1)
+ATg(tPnl, "AutoEnemy", Set.Teleport.AutoEnemyTP, function(v) Set.Teleport.AutoEnemyTP = v end)
+ATB(tPnl, "OffsetX", Set.Teleport.XOffset, function(v) Set.Teleport.XOffset = tonumber(v) or 0 end)
+ATB(tPnl, "OffsetY", Set.Teleport.YOffset, function(v) Set.Teleport.YOffset = tonumber(v) or 0 end)
+ATB(tPnl, "OffsetZ", Set.Teleport.ZOffset, function(v) Set.Teleport.ZOffset = tonumber(v) or 3 end)
+ATg(tPnl, "HemiTP", Set.Teleport.HemiTPEnabled, function(v) Set.Teleport.HemiTPEnabled = v end)
+ATBTarget(tPnl, "HemiTarget", Set.Teleport.HemiTargetName, function(v) Set.Teleport.HemiTargetName = v end)
+ASlWithInput(tPnl, "HemiOffset", -10, 10, Set.Teleport.HemiOffsetDist, function(v) Set.Teleport.HemiOffsetDist = v end, 0.1)
+ASlWithInput(tPnl, "HemiDelay", 0, 5, Set.Teleport.HemiShootDelay, function(v) Set.Teleport.HemiShootDelay = v end, 0.1)
+ATg(tPnl, "AutoShoot", Set.Teleport.HemiAutoShoot, function(v) Set.Teleport.HemiAutoShoot = v end)
+ASlWithInput(tPnl, "AttackTime", 0.1, 10, Set.Teleport.HemiAttackTime, function(v) Set.Teleport.HemiAttackTime = v end, 0.1)
+ASlWithInput(tPnl, "VoidTime", 0.1, 10, Set.Teleport.HemiVoidTime, function(v) Set.Teleport.HemiVoidTime = v end, 0.1)
+ASlWithInput(tPnl, "VoidSpeed", 1, 5000, Set.Teleport.VoidSpinSpeed, function(v) Set.Teleport.VoidSpinSpeed = v end, 1)
+ASlWithInput(tPnl, "HemiRad", 1000, 20000, Set.Teleport.HemiRadius, function(v) Set.Teleport.HemiRadius = v end, 100)
+ASlWithInput(tPnl, "HemiCenter", 100, 5000, Set.Teleport.HemiCenterY, function(v) Set.Teleport.HemiCenterY = v end, 50)
+ATg(tPnl, "MultiTP", Set.Teleport.MultiTPEnabled, function(v) Set.Teleport.MultiTPEnabled = v end)
+ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, Set.Teleport.MultiTPSpeed, function(v) Set.Teleport.MultiTPSpeed = v end, 1)
+
+ATg(vPnl, "ESP", Set.Visuals.ESPEnabled, function(v) Set.Visuals.ESPEnabled = v end)
+ATg(vPnl, "ESPInfo", Set.Visuals.ESPInfoEnabled, function(v) Set.Visuals.ESPInfoEnabled = v end)
+ATg(vPnl, "Crosshair", Set.Visuals.CrosshairEnabled, function(v) Set.Visuals.CrosshairEnabled = v end)
+ASlWithInput(vPnl, "CrosshairSp", 1, 20, Set.Visuals.CrosshairSpeed, function(v) Set.Visuals.CrosshairSpeed = v end, 1)
+
+local cBF = I_n("Frame")
+cBF.Size = UDim2.new(1, 0, 0, 40)
+cBF.BackgroundTransparency = 1
+cBF.Parent = cfPnl
+
+local sB = I_n("TextButton")
+sB.Size = UDim2.new(0.48, 0, 1, 0)
+sB.Position = UDim2.new(0, 0, 0, 0)
+sB.BackgroundColor3 = Color3.fromRGB(35, 90, 45)
+sB.Text = "Save Current Settings"
+sB.TextColor3 = Color3.fromRGB(255, 255, 255)
+sB.Font = Enum.Font.SourceSansBold
+sB.TextSize = 13
+sB.Parent = cBF
+t_i(UI_Texts, { object = sB, key = "SaveSet" })
+t_i(Conns, sB.Activated:Connect(SvC))
+
+local lB = I_n("TextButton")
+lB.Size = UDim2.new(0.48, 0, 1, 0)
+lB.Position = UDim2.new(0.52, 0, 0, 0)
+lB.BackgroundColor3 = Color3.fromRGB(35, 45, 90)
+lB.Text = "Load Saved Settings"
+lB.TextColor3 = Color3.fromRGB(255, 255, 255)
+lB.Font = Enum.Font.SourceSansBold
+lB.TextSize = 13
+lB.Parent = cBF
+t_i(UI_Texts, { object = lB, key = "LoadSet" })
+t_i(Conns, lB.Activated:Connect(function()
+	LdC()
+	UpdUIFunc()
+	if Ctx.QueueTeleport then Ctx.QueueTeleport() end
+	RefreshLanguage()
+end))
+
+ACB(cfPnl, "LangOpt", { "KO", "EN" }, Set.Visuals.Language, function(v) Set.Visuals.Language = v RefreshLanguage() end)
+ATg(cfPnl, "ProfileVis", Set.Visuals.ProfileVisible, function(v) Set.Visuals.ProfileVisible = v UpdUIFunc() end)
+pXB = ATB(cfPnl, "ProfileX", Set.Visuals.ProfileX, function(v)
+	Set.Visuals.ProfileX = tonumber(v) or 15
+	PrF.Position = UDim2.new(0, Set.Visuals.ProfileX, 0, Set.Visuals.ProfileY)
+end)
+pYB = ATB(cfPnl, "ProfileY", Set.Visuals.ProfileY, function(v)
+	Set.Visuals.ProfileY = tonumber(v) or 45
+	PrF.Position = UDim2.new(0, Set.Visuals.ProfileX, 0, Set.Visuals.ProfileY)
+end)
+ACB(cfPnl, "ThemeColor", { "Green", "Cyan", "Red", "Purple" }, Set.Visuals.ThemeColor, function(v) Set.Visuals.ThemeColor = v UpdUIFunc() end)
+ATg(cfPnl, "AutoLoad", Set.Visuals.AutoScriptLoad, function(v)
+	Set.Visuals.AutoScriptLoad = v
+	if v and Ctx.QueueTeleport then Ctx.QueueTeleport() end
+end)
+AAB(cfPnl, "Unload", function()
+	if Ctx.Unload then Ctx.Unload() end
 end)
 
-local langBtn = I_n("TextButton")
-langBtn.Size = UDim2.new(1, -4, 0, 32)
-langBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
-langBtn.Font = Enum.Font.GothamSemibold
-langBtn.TextSize = 12
-langBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-langBtn.Text = L("Lang") .. ": " .. tostring(Set.Visuals.Language or "KO")
-langBtn.Parent = pVis
-I_n("UICorner", langBtn).CornerRadius = UDim.new(0, 6)
+local CG = I_n("ScreenGui")
+CG.Name = "JH_CG_" .. GenRndNm()
+CG.ResetOnSpawn = false
+CG.IgnoreGuiInset = true
+CG.Parent = UIParent
 
-langBtn.MouseButton1Click:Connect(function()
-	Set.Visuals.Language = (Set.Visuals.Language == "EN") and "KO" or "EN"
-	langBtn.Text = L("Lang") .. ": " .. Set.Visuals.Language
-	ApplyLang()
-end)
+local CCn = I_n("Frame")
+CCn.Size = UDim2.new(0, 40, 0, 40)
+CCn.Position = UDim2.new(0.5, 0, 0.5, 0)
+CCn.AnchorPoint = Vector2.new(0.5, 0.5)
+CCn.BackgroundTransparency = 1
+CCn.Visible = false
+CCn.Parent = CG
 
-ApplyTheme()
-ApplyLang()
-SelectTab("Combat")
+local function cCL(s, p)
+	local l = I_n("Frame")
+	l.Size = s
+	l.Position = p
+	l.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+	l.BorderSizePixel = 0
+	l.Parent = CCn
+end
+cCL(UDim2.new(0, 2, 0, 12), UDim2.new(0.5, -1, 0, 0))
+cCL(UDim2.new(0, 2, 0, 12), UDim2.new(0.5, -1, 1, -12))
+cCL(UDim2.new(0, 12, 0, 2), UDim2.new(0, 0, 0.5, -1))
+cCL(UDim2.new(0, 12, 0, 2), UDim2.new(1, -12, 0.5, -1))
+
+local KG = I_n("ScreenGui")
+KG.Name = "JH_KG_" .. GenRndNm()
+KG.ResetOnSpawn = false
+KG.IgnoreGuiInset = true
+KG.Parent = UIParent
+
+local KL = I_n("UIListLayout")
+KL.HorizontalAlignment = Enum.HorizontalAlignment.Right
+KL.VerticalAlignment = Enum.VerticalAlignment.Top
+KL.SortOrder = Enum.SortOrder.LayoutOrder
+KL.Padding = UDim.new(0, 8)
+KL.Parent = KG
+
+local KP = I_n("UIPadding")
+KP.PaddingTop = UDim.new(0, 25)
+KP.PaddingRight = UDim.new(0, 25)
+KP.Parent = KG
 
 Ctx.UI = {
-	ProfileGui = ProfileGui,
-	ProfileLabel = ProfileLabel,
-	MainGui = MainGui,
-	ToggleGui = ToggleGui,
-	CrosshairGui = CrosshairGui,
-	CrosshairCenter = CrosshairCenter,
-	KillGui = KillGui
+	ProfileGui = PrG,
+	ProfileLabel = PrT,
+	MainGui = MG,
+	ToggleGui = TG,
+	CrosshairGui = CG,
+	CrosshairCenter = CCn,
+	KillGui = KG,
+	UpdateTheme = UpdUIFunc,
+	RefreshLanguage = RefreshLanguage,
+	SaveConfig = SvC,
+	LoadConfig = LdC
 }
+Ctx.UpdateUI = UpdUIFunc
+
+UpdUIFunc()
+RefreshLanguage()
