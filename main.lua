@@ -13,6 +13,7 @@ local Modules = {
 	"combat_movement.lua",
 	"teleport.lua",
 	"core.lua"
+	"pickup.lua"
 }
 
 for _, fileName in ipairs(Modules) do
