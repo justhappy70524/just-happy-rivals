@@ -15,32 +15,54 @@ if Set and Set.AutoPickup == nil then
 	Set.AutoPickup = true
 end
 
-local Keywords = {
-	"health", "heal", "med", "hp", "regen",
-	"ammo", "bullet", "mag", "drop", "pickup", "orb"
+local DropKeywords = {
+	"health", "heal", "medkit", "med", "hp",
+	"ammo", "bullet", "bullets", "mag", "pickup", "drop"
 }
 
-local function LooksLikeDrop(inst)
-	if not inst or not inst.Parent then return false end
-	local name = s_l(inst.Name)
-	for i = 1, #Keywords do
-		if string.find(name, Keywords[i], 1, true) then
+local IgnoreKeywords = {
+	"viewmodel", "viewmodels", "fakemass", "chamber",
+	"reloadbullets", "bulletholder", "leftitem", "rightitem", "camera"
+}
+
+local function IsIgnoredPath(fullName)
+	local low = s_l(fullName or "")
+	for i = 1, #IgnoreKeywords do
+		if string.find(low, IgnoreKeywords[i], 1, true) then
 			return true
 		end
 	end
-	if inst:IsA("BasePart") then
-		for _, attrName in ipairs({"DropType", "PickupType", "ItemType", "Type"}) do
-			local val = inst:GetAttribute(attrName)
-			if type(val) == "string" then
-				local vLow = s_l(val)
-				for i = 1, #Keywords do
-					if string.find(vLow, Keywords[i], 1, true) then
-						return true
-					end
+	return false
+end
+
+local function LooksLikeDrop(inst)
+	if not inst or not inst.Parent then return false end
+	if not (inst:IsA("BasePart") or inst:IsA("Model")) then return false end
+
+	local fullName = inst:GetFullName()
+	if IsIgnoredPath(fullName) then
+		return false
+	end
+
+	local name = s_l(inst.Name)
+	for i = 1, #DropKeywords do
+		if string.find(name, DropKeywords[i], 1, true) then
+			return true
+		end
+	end
+
+	for _, attrName in ipairs({"DropType", "PickupType", "ItemType", "Type"}) do
+		local val = inst:GetAttribute(attrName)
+		if type(val) == "string" then
+			local vLow = s_l(val)
+			for i = 1, #DropKeywords do
+				if string.find(vLow, DropKeywords[i], 1, true) then
+					return true
 				end
 			end
 		end
 	end
+
 	return false
 end
 
@@ -59,7 +81,7 @@ local function FindNearestDrop(maxDist)
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return nil end
 
-	local bestPos, bestDist = nil, maxDist or 180
+	local bestPos, bestDist = nil, maxDist or 140
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if LooksLikeDrop(desc) then
 			local pos = GetDropPosition(desc)
@@ -86,10 +108,10 @@ t_s(function()
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if hrp and hum and hum.Health > 0 then
-					local dropPos = FindNearestDrop(180)
+					local dropPos = FindNearestDrop(140)
 					if dropPos then
 						Ctx.IsPickingUpDrop = true
-						local deadline = os.clock() + 0.55
+						local deadline = os.clock() + 0.35
 						while os.clock() < deadline do
 							if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not Set.AutoPickup then break end
 							hrp.AssemblyLinearVelocity = V_z
@@ -104,6 +126,6 @@ t_s(function()
 		else
 			Ctx.IsPickingUpDrop = false
 		end
-		t_w(0.1)
+		t_w(0.75)
 	end
 end)
