@@ -59,7 +59,7 @@ local function FindNearestDrop(maxDist)
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return nil end
 
-	local bestPos, bestDist = nil, maxDist or 120
+	local bestPos, bestDist = nil, maxDist or 180
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if LooksLikeDrop(desc) then
 			local pos = GetDropPosition(desc)
@@ -86,10 +86,10 @@ t_s(function()
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if hrp and hum and hum.Health > 0 then
-					local dropPos = FindNearestDrop(140)
+					local dropPos = FindNearestDrop(180)
 					if dropPos then
 						Ctx.IsPickingUpDrop = true
-						local deadline = os.clock() + 0.35
+						local deadline = os.clock() + 0.55
 						while os.clock() < deadline do
 							if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not Set.AutoPickup then break end
 							hrp.AssemblyLinearVelocity = V_z
@@ -104,6 +104,6 @@ t_s(function()
 		else
 			Ctx.IsPickingUpDrop = false
 		end
-		t_w(0.12)
+		t_w(0.1)
 	end
 end)
