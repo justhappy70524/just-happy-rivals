@@ -11,8 +11,12 @@ local C_n = CFrame.new
 local s_l = string.lower
 local t_w, t_s = task.wait, task.spawn
 
-if Ctx.Set and Ctx.Set.AutoPickup == nil then
-	Ctx.Set.AutoPickup = true
+local function GetSet()
+	return Ctx.Set or (_G.JH_Ctx and _G.JH_Ctx.Set)
+end
+
+if GetSet() and GetSet().AutoPickup == nil then
+	GetSet().AutoPickup = true
 end
 
 Ctx.DropTargetType = ""
@@ -21,7 +25,6 @@ Ctx.MaxHP = 0
 Ctx.CurAmmo = nil
 Ctx.MaxAmmo = nil
 
--- 기존 하단 HUD 제거 후 생성
 pcall(function()
 	local old = CoreGui:FindFirstChild("JH_StatusBottomHUD")
 	if old then old:Destroy() end
@@ -41,8 +44,8 @@ if not hudGui.Parent then
 end
 
 local hudFrame = Instance.new("Frame")
-hudFrame.Size = UDim2.new(0, 440, 0, 56)
-hudFrame.Position = UDim2.new(0.5, -220, 1, -68)
+hudFrame.Size = UDim2.new(0, 460, 0, 58)
+hudFrame.Position = UDim2.new(0.5, -230, 1, -70)
 hudFrame.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
 hudFrame.BackgroundTransparency = 0.15
 hudFrame.BorderSizePixel = 0
@@ -64,7 +67,7 @@ topRow.Text = "대기 (0.0s) | 대기 중"
 topRow.Parent = hudFrame
 
 local botRow = Instance.new("TextLabel")
-botRow.Size = UDim2.new(1, -16, 0, 22)
+botRow.Size = UDim2.new(1, -16, 0, 24)
 botRow.Position = UDim2.new(0, 8, 0, 28)
 botRow.BackgroundTransparency = 1
 botRow.TextColor3 = Color3.fromRGB(175, 225, 195)
@@ -93,28 +96,35 @@ end
 
 local function NeedsHeal(hum)
 	if not hum then return false end
-	-- 최대 체력에 거의 도달했거나 풀피면 힐 이동 금지
-	return hum.Health < (hum.MaxHealth - 1.5)
+	-- 최대 체력과 조금이라도 차이나면(예: 100 중 99 이하) 닳은 것으로 판정, 풀피(100/100)는 절대 false
+	return hum.Health < (hum.MaxHealth - 0.5)
 end
 
 local function ReadAmmoCounts()
 	local guiRoot = LP:FindFirstChild("PlayerGui")
 	if not guiRoot then return nil, nil end
 
+	local bestCur, bestMax = nil, nil
 	for _, g in ipairs(guiRoot:GetDescendants()) do
 		if g:IsA("TextLabel") and g.Visible and g.Text ~= "" then
-			if not string.find(g.Text, "<", 1, true) then
-				local curAmmo, maxAmmo = string.match(g.Text, "^%s*(%d+)%s*/%s*(%d+)%s*$")
+			local txt = g.Text
+			if not string.find(txt, "<", 1, true) then
+				local curAmmo, maxAmmo = string.match(txt, "^%s*(%d+)%s*/%s*(%d+)%s*$")
 				if curAmmo and maxAmmo then
 					local cN, mN = tonumber(curAmmo), tonumber(maxAmmo)
-					if cN and mN and mN > 0 then
-						return cN, mN
+					-- 일반 무기 탄창은 보통 최대 탄약이 5 이상이며, 리더보드/미션의 작은 숫자(0/4 등)와 구분
+					if cN and mN and mN >= 5 and cN <= mN then
+						bestCur, bestMax = cN, mN
+						local fName = s_l(g:GetFullName())
+						if string.find(fName, "ammo", 1, true) or string.find(fName, "weapon", 1, true) or string.find(fName, "gun", 1, true) then
+							return cN, mN
+						end
 					end
 				end
 			end
 		end
 	end
-	return nil, nil
+	return bestCur, bestMax
 end
 
 local function NeedsAmmo(curAmmo, maxAmmo)
@@ -126,7 +136,7 @@ local function CanPickupNow(Set)
 	if Ctx.IsAttackingTarget then
 		return false
 	end
-	if Set and Set.Teleport and Set.Teleport.HemiTPEnabled then
+	if Set and Set.Teleport and (Set.Teleport.HemiTPEnabled or Set.Teleport.AutoHemiTP) then
 		return Ctx.IsInVoidPhase == true
 	end
 	return true
@@ -175,7 +185,7 @@ Ctx.FindNeededDropPart = FindNeededDropPart
 -- 하단 HUD 갱신 루프
 t_s(function()
 	while true do
-		local Set = Ctx.Set
+		local Set = GetSet()
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
 			pcall(function() hudGui:Destroy() end)
 			break
@@ -208,7 +218,7 @@ t_s(function()
 			if curAmmo ~= nil and maxAmmo ~= nil then
 				botRow.Text = string.format("체력: %d / %d  |  총알: %d / %d", curHP, maxHP, curAmmo, maxAmmo)
 			else
-				botRow.Text = string.format("체력: %d / %d  |  총알: 미감지 / -", curHP, maxHP)
+				botRow.Text = string.format("체력: %d / %d  |  총알: - / -", curHP, maxHP)
 			end
 		end)
 
@@ -219,7 +229,7 @@ end)
 -- 드롭 픽업 루프
 t_s(function()
 	while true do
-		local Set = Ctx.Set
+		local Set = GetSet()
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
@@ -242,7 +252,7 @@ t_s(function()
 						Ctx.DropTargetType = dropType
 						local deadline = os.clock() + 0.22
 						while os.clock() < deadline do
-							local curSet = Ctx.Set
+							local curSet = GetSet()
 							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or curSet.AutoPickup == false then break end
 							if Ctx.IsAttackingTarget then break end
 							if dropType == "힐" and not NeedsHeal(hum) then break end
