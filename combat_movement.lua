@@ -138,10 +138,6 @@ local function IvE(p)
 		Notify(string.format("[로비 제외] %s (로비/구역 단서)", p.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
-	if myHrp and (p.Character.HumanoidRootPart.Position - myHrp.Position).Magnitude > 350 then
-		Notify(string.format("[거리 제외] %s (350 studs 초과)", p.Name), Color3.fromRGB(255, 175, 90))
-		return false
-	end
 	if IsWhitelisted(p) then return false end
 	return IsEnemy(p)
 end
