@@ -36,6 +36,7 @@ Ctx.Lang = {
 		HemiTarget = "└ 히트앤런 타깃 특정 유저 지정", HemiOffset = "└ 타깃 기준 공격 거리 오프셋",
 		AutoRespawn = "오토 리스폰 (사망시 스페이스바 연타 부활)", AutoWeaponSwitch = "지정 슬롯 키 반복 연사", WeaponSwitchSlot = "  └ 연사할 무기 슬롯 지정",
 		BodySpin = "캐릭터 몸체 자동 회전", BodySpinSpeed = "  └ 몸체 회전 속도", BodySpinDir = "  └ 회전 방향 선택",
+		PoseEnabled = "포즈/회전 모드 활성화", PoseMode = "  └ 모드 선택 (뒤집기/눕기/Y회전)", PoseSpeed = "  └ Y축 회전 속도",
 		HemiRad = "└ 반구 작동 반지름 (Radius)", HemiCenter = "└ 반구 중심축 기준 높이 보정", MultiTP = "멀티 타겟 순환 TP", MultiTPSpeed = "└ 순환 속도 (초당 횟수)", ESP = "벽 너머 적 투시 레이더 (ESP)", ESPInfo = "적 상세 정보 표시 (체력/거리/무기)",
 		Crosshair = "화면 중앙 회전 조준점", CrosshairSp = "조준점 자전 속도", SaveSet = "현재 세팅 저장", LoadSet = "저장 파일 로드",
 		ProfileVis = "상단 프로필 바 활성화", ProfileX = "상단바 X 위치 조절", ProfileY = "상단바 Y 위치 조절",
@@ -55,6 +56,7 @@ Ctx.Lang = {
 		HemiTarget = "└ Specific Target User Select", HemiOffset = "└ Attack Offset Distance",
 		AutoRespawn = "Auto Respawn (Spam Spacebar on Death)", AutoWeaponSwitch = "Specific Slot Key Spam", WeaponSwitchSlot = "  └ Target Slot for Spam",
 		BodySpin = "Character Body Auto Spin", BodySpinSpeed = "  └ Body Spin Speed", BodySpinDir = "  └ Spin Direction",
+		PoseEnabled = "Pose / Spin Mode Enabled", PoseMode = "  └ Mode Select (Flip/LieUp/SpinY)", PoseSpeed = "  └ Y-Axis Spin Speed",
 		HemiRad = "└ Hemi Radius", HemiCenter = "└ Hemi Height Offset", MultiTP = "Multi-Target Cycle TP", MultiTPSpeed = "└ Cycle Speed (per sec)", ESP = "Wall ESP (Radar)", ESPInfo = "Show Enemy Details (HP/Dist/Weapon)",
 		Crosshair = "Center Rotating Crosshair", CrosshairSp = "Crosshair Spin Speed", SaveSet = "Save Current Settings", LoadSet = "Load Saved Settings",
 		ProfileVis = "Enable Top Profile Bar", ProfileX = "Profile Bar X Adjust", ProfileY = "Profile Bar Y Adjust",
@@ -72,7 +74,8 @@ Ctx.DefaultSet = {
 	Movement = {
 		NoclipEnabled = false, AntiVoid = true, AutoRespawn = false,
 		AutoWeaponSwitch = false, WeaponSlotIndex = "1",
-		BodySpin = false, BodySpinSpeed = 10, BodySpinDir = "Right"
+		BodySpin = false, BodySpinSpeed = 10, BodySpinDir = "Right",
+		PoseEnabled = false, PoseMode = "Flip", PoseSpeed = 1
 	},
 	Teleport = {
 		TargetPlayerName = "", LoopTPTo = false, AutoEnemyTP = false, OrbitTP = false,
