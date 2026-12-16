@@ -57,12 +57,29 @@ local function IsWhitelisted(p)
 	return false
 end
 
+local function IsSameTeamByIdOrTeam(p)
+	if not p or not LP then return false end
+	if p == LP then return true end
+
+	local myTeamId = LP:GetAttribute("TeamID")
+	local theirTeamId = p:GetAttribute("TeamID")
+
+	if type(myTeamId) == "string" and type(theirTeamId) == "string"
+		and myTeamId ~= "" and theirTeamId ~= "" then
+		return myTeamId == theirTeamId
+	end
+
+	if LP.Team and p.Team then
+		return LP.Team == p.Team
+	end
+
+	return false
+end
+
 local function IsEnemy(p)
 	if not p or p == LP then return false end
 	if Set and Set.Combat and Set.Combat.TeamCheck then
-		if LP.Team or p.Team then
-			return LP.Team ~= p.Team
-		end
+		return not IsSameTeamByIdOrTeam(p)
 	end
 	return true
 end
