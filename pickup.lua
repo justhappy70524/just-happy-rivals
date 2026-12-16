@@ -96,8 +96,12 @@ end
 
 local function NeedsHeal(hum)
 	if not hum then return false end
-	-- 최대 체력과 조금이라도 차이나면(예: 100 중 99 이하) 닳은 것으로 판정, 풀피(100/100)는 절대 false
 	return hum.Health < (hum.MaxHealth - 0.5)
+end
+
+local function CleanText(raw)
+	if type(raw) ~= "string" then return "" end
+	return (string.gsub(raw, "<[^>]->", ""))
 end
 
 local function ReadAmmoCounts()
@@ -106,19 +110,16 @@ local function ReadAmmoCounts()
 
 	local bestCur, bestMax = nil, nil
 	for _, g in ipairs(guiRoot:GetDescendants()) do
-		if g:IsA("TextLabel") and g.Visible and g.Text ~= "" then
-			local txt = g.Text
-			if not string.find(txt, "<", 1, true) then
-				local curAmmo, maxAmmo = string.match(txt, "^%s*(%d+)%s*/%s*(%d+)%s*$")
-				if curAmmo and maxAmmo then
-					local cN, mN = tonumber(curAmmo), tonumber(maxAmmo)
-					-- 일반 무기 탄창은 보통 최대 탄약이 5 이상이며, 리더보드/미션의 작은 숫자(0/4 등)와 구분
-					if cN and mN and mN >= 5 and cN <= mN then
-						bestCur, bestMax = cN, mN
-						local fName = s_l(g:GetFullName())
-						if string.find(fName, "ammo", 1, true) or string.find(fName, "weapon", 1, true) or string.find(fName, "gun", 1, true) then
-							return cN, mN
-						end
+		if g:IsA("TextLabel") and g.Visible then
+			local txt = CleanText(g.Text)
+			local curAmmo, maxAmmo = string.match(txt, "^%s*(%d+)%s*/%s*(%d+)%s*$")
+			if curAmmo and maxAmmo then
+				local cN, mN = tonumber(curAmmo), tonumber(maxAmmo)
+				if cN and mN and mN >= 5 and cN <= mN then
+					bestCur, bestMax = cN, mN
+					local fName = s_l(g:GetFullName())
+					if string.find(fName, "ammo", 1, true) or string.find(fName, "weapon", 1, true) or string.find(fName, "gun", 1, true) then
+						return cN, mN
 					end
 				end
 			end
