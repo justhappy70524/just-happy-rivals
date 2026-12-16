@@ -243,7 +243,7 @@ end))
 t_s(function()
 	while true do
 		local Set = GetSet()
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then
+		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
 			ResetHemiState("종료")
 			break
 		end
@@ -282,7 +282,7 @@ t_s(function()
 
 					while true do
 						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) or not IsHemiEnabled(curSet) then
+						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then
 							ResetHemiState("오프")
 							break
 						end
@@ -337,7 +337,7 @@ t_s(function()
 
 						while true do
 							local curSet = GetSet()
-							if not curSet or curSet.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) or not IsHemiEnabled(curSet) then
+							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then
 								ResetHemiState("오프")
 								break
 							end
@@ -391,7 +391,7 @@ t_s(function()
 	local cIdx = 1
 	while true do
 		local Set = GetSet()
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
 		if Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
 			if not Ctx.IsPickingUpDrop then
 				pcall(function()
