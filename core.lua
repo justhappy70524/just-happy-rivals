@@ -26,7 +26,7 @@ local Set = Ctx.Set
 local Conns = Ctx.Conns
 
 local LOBBY_CENTER = V_n(1305.4, -657.0, 1083.3)
-local LOBBY_RADIUS = 300
+local LOBBY_RADIUS = 450
 local cachedLobbyCenter = LOBBY_CENTER
 local lastLobbyAnchorUpdate = 0
 
@@ -44,168 +44,7 @@ local function IsUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
 end
 
-local function HasLobbyKeyword(str)
-	local low = s_l(tostring(str or ""))
-	if low == "" then return false end
-	return string.find(low, "lobby", 1, true) ~= nil
-		or string.find(low, "waiting", 1, true) ~= nil
-		or string.find(low, "shootingrange", 1, true) ~= nil
-		or string.find(low, "menu", 1, true) ~= nil
-end
-
-local function HasExplicitMatchSignal(plr, char)
-	if plr then
-		if plr:GetAttribute("InMatch") == true then return true end
-		local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
-		if matchId ~= nil and tostring(matchId) ~= "" then return true end
-		local envId = plr:GetAttribute("EnvironmentID")
-		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
-			return true
-		end
-	end
-	if char then
-		if char:GetAttribute("InMatch") == true then return true end
-		local envId = char:GetAttribute("EnvironmentID")
-		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
-			return true
-		end
-	end
-	return false
-end
-
-local function HasAnyLobbyAttribute(inst)
-	if not inst or not inst.GetAttributes then return false end
-	local ok, attrs = pcall(function() return inst:GetAttributes() end)
-	if not ok or type(attrs) ~= "table" then return false end
-	for k, v in pairs(attrs) do
-		local lk = s_l(tostring(k))
-		if lk == "inlobby" and v == true then
-			return true
-		end
-		if lk == "inmatch" and v == false then
-			return true
-		end
-		if type(v) == "string" and HasLobbyKeyword(v) then
-			return true
-		end
-		if HasLobbyKeyword(lk) and (v == true or (type(v) == "string" and v ~= "")) then
-			return true
-		end
-	end
-	return false
-end
-
-local function GetLobbyAnchor()
-	local now = os.clock()
-	if (now - lastLobbyAnchorUpdate) < 5 then
-		return cachedLobbyCenter, LOBBY_RADIUS
-	end
-	lastLobbyAnchorUpdate = now
-
-	local lobbyFolder = Workspace:FindFirstChild("Lobby")
-	if lobbyFolder then
-		local sumPos, cnt = V_z, 0
-		for _, d in ipairs(lobbyFolder:GetDescendants()) do
-			if d:IsA("BasePart") then
-				sumPos = sumPos + d.Position
-				cnt = cnt + 1
-				if cnt >= 60 then break end
-			end
-		end
-		if cnt > 0 then
-			cachedLobbyCenter = sumPos / cnt
-			return cachedLobbyCenter, LOBBY_RADIUS
-		end
-	end
-
-	return LOBBY_CENTER, LOBBY_RADIUS
-end
-
-local function GetEntityLocation(plrOrLp)
-	local targetPlr = plrOrLp or LP
-	if not targetPlr then
-		return "lobby", "대상 없음"
-	end
-
-	local char = targetPlr.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-	if targetPlr:GetAttribute("InLobby") == true or targetPlr:GetAttribute("InMatch") == false then
-		return "lobby", "속성(InLobby/InMatch)"
-	end
-
-	if HasAnyLobbyAttribute(targetPlr) or HasAnyLobbyAttribute(char) then
-		return "lobby", "로비 속성/상태 감지"
-	end
-
-	if not char or not hrp then
-		return "lobby", "캐릭터/HRP 없음"
-	end
-
-	if HasLobbyKeyword(char:GetAttribute("State"))
-		or HasLobbyKeyword(char:GetAttribute("Zone"))
-		or HasLobbyKeyword(char:GetAttribute("Area"))
-		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-		return "lobby", "캐릭터 구역/폴더"
-	end
-
-	if HasExplicitMatchSignal(targetPlr, char) then
-		return "match", "매치 속성 확인"
-	end
-
-	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
-	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
-	if distToLobby <= lobbyRadius then
-		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
-	end
-
-	return "match", "매치 좌표/상태"
-end
-
-Ctx.GetEntityLocation = GetEntityLocation
-Ctx.IsPlayerInLobby = function(plr)
-	local loc = GetEntityLocation(plr or LP)
-	return loc == "lobby"
-end
-
-local function NormalizeTeamValue(val)
-	if val == nil then return nil end
-	local s = s_l(tostring(val))
-	s = string.gsub(s, "^team[_:%-%s]*", "")
-	if s == "" then return nil end
-	return s
-end
-
-local function CollectTeamSignals(plr)
-	local signals = {}
-	if not plr then return signals end
-
-	local attrKeys = { "TeamID", "TeamId", "Team", "Squad", "SquadID", "Side", "Faction" }
-	for _, k in ipairs(attrKeys) do
-		local v = plr:GetAttribute(k)
-		local norm = NormalizeTeamValue(v)
-		if norm then
-			t_i(signals, k .. ":" .. norm)
-		end
-	end
-
-	if plr.Team then
-		local tn = NormalizeTeamValue(plr.Team.Name)
-		if tn then
-			t_i(signals, "team:" .. tn)
-		end
-	end
-
-	if plr.Neutral == false and plr.TeamColor then
-		local cn = NormalizeTeamValue(plr.TeamColor.Name)
-		if cn then
-			t_i(signals, "color:" .. cn)
-		end
-	end
-
-	return signals
-end
-
+-- 검증된 원본 팀 판정 로직 유지
 local function IsSameTeam(targetPlayer)
 	if not targetPlayer or not LP then
 		return false
@@ -214,32 +53,16 @@ local function IsSameTeam(targetPlayer)
 		return true
 	end
 
-	if Set and Set.Combat and Set.Combat.TeamCheck == false then
-		return false
-	end
+	local myTeamId = LP:GetAttribute("TeamID")
+	local theirTeamId = targetPlayer:GetAttribute("TeamID")
 
-	if LP.Team and targetPlayer.Team and LP.Team == targetPlayer.Team then
-		return true
-	end
-
-	if LP.Neutral == false and targetPlayer.Neutral == false and LP.TeamColor and targetPlayer.TeamColor and LP.TeamColor == targetPlayer.TeamColor then
-		return true
-	end
-
-	local myTeamId = NormalizeTeamValue(LP:GetAttribute("TeamID") or LP:GetAttribute("TeamId") or LP:GetAttribute("Team"))
-	local theirTeamId = NormalizeTeamValue(targetPlayer:GetAttribute("TeamID") or targetPlayer:GetAttribute("TeamId") or targetPlayer:GetAttribute("Team"))
-	if myTeamId and theirTeamId then
+	if type(myTeamId) == "string" and type(theirTeamId) == "string"
+		and myTeamId ~= "" and theirTeamId ~= "" then
 		return myTeamId == theirTeamId
 	end
 
-	local mySignals = CollectTeamSignals(LP)
-	local theirSignals = CollectTeamSignals(targetPlayer)
-	for _, ms in ipairs(mySignals) do
-		for _, ts in ipairs(theirSignals) do
-			if ms == ts then
-				return true
-			end
-		end
+	if LP.Team and targetPlayer.Team then
+		return LP.Team == targetPlayer.Team
 	end
 
 	return false
@@ -249,26 +72,7 @@ local function IsEnemy(targetPlayer)
 	if not targetPlayer or targetPlayer == LP then
 		return false
 	end
-	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
-		return false
-	end
-	if IsSameTeam(targetPlayer) then
-		return false
-	end
-	return true
-end
-
-local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
-	if GetEntityLocation(targetPlayer) == "lobby" then
-		return COLOR_LOBBY
-	end
-	local isEnemy = IsEnemy(targetPlayer)
-	local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
-	local isTarget = isEnemy and not isWL
-	if isInfoLabel then
-		return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
-	end
-	return isTarget and COLOR_ENEMY or COLOR_ALLY
+	return not IsSameTeam(targetPlayer)
 end
 
 Ctx.IsSameTeam = IsSameTeam
@@ -362,6 +166,143 @@ end
 
 Ctx.SetBottomStatus = SetBottomStatus
 Ctx.NotifyStatus = SetBottomStatus
+
+local function HasLobbyKeyword(str)
+	local low = s_l(tostring(str or ""))
+	if low == "" then return false end
+	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "hub", 1, true) ~= nil
+		or string.find(low, "waiting", 1, true) ~= nil
+		or string.find(low, "shootingrange", 1, true) ~= nil
+		or string.find(low, "safe", 1, true) ~= nil
+		or string.find(low, "spawn", 1, true) ~= nil
+		or string.find(low, "menu", 1, true) ~= nil
+end
+
+local function HasExplicitMatchSignal(plr, char)
+	if plr then
+		if plr:GetAttribute("InMatch") == true then return true end
+		local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
+		if matchId ~= nil and tostring(matchId) ~= "" then return true end
+		local envId = plr:GetAttribute("EnvironmentID")
+		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
+			return true
+		end
+	end
+	if char then
+		if char:GetAttribute("InMatch") == true then return true end
+		local envId = char:GetAttribute("EnvironmentID")
+		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
+			return true
+		end
+	end
+	return false
+end
+
+local function GetLobbyAnchor()
+	local now = os.clock()
+	if (now - lastLobbyAnchorUpdate) < 5 then
+		return cachedLobbyCenter, LOBBY_RADIUS
+	end
+	lastLobbyAnchorUpdate = now
+
+	local lobbyFolder = Workspace:FindFirstChild("Lobby")
+	if lobbyFolder then
+		local sumPos, cnt = V_z, 0
+		for _, d in ipairs(lobbyFolder:GetDescendants()) do
+			if d:IsA("BasePart") then
+				sumPos = sumPos + d.Position
+				cnt = cnt + 1
+				if cnt >= 60 then break end
+			end
+		end
+		if cnt > 0 then
+			cachedLobbyCenter = sumPos / cnt
+			return cachedLobbyCenter, LOBBY_RADIUS
+		end
+	end
+
+	return cachedLobbyCenter, LOBBY_RADIUS
+end
+
+local function HasEmptyOrLobbyEnvId(plr, char)
+	if plr then
+		local pEnv = plr:GetAttribute("EnvironmentID")
+		if pEnv ~= nil and tostring(pEnv) == "" then
+			return true
+		end
+	end
+	if char then
+		local cEnv = char:GetAttribute("EnvironmentID")
+		if cEnv ~= nil and tostring(cEnv) == "" then
+			return true
+		end
+	end
+	return false
+end
+
+local function GetEntityLocation(plrOrLp)
+	local targetPlr = plrOrLp or LP
+	if not targetPlr then
+		return "lobby", "대상 없음"
+	end
+
+	local char = targetPlr.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if targetPlr:GetAttribute("InLobby") == true or targetPlr:GetAttribute("InMatch") == false then
+		return "lobby", "속성(InLobby/InMatch)"
+	end
+
+	if not char or not hrp then
+		return "lobby", "캐릭터/HRP 없음"
+	end
+
+	if HasLobbyKeyword(char:GetAttribute("State"))
+		or HasLobbyKeyword(char:GetAttribute("Zone"))
+		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+		return "lobby", "캐릭터 구역/폴더"
+	end
+
+	if HasExplicitMatchSignal(targetPlr, char) then
+		return "match", "매치 속성 확인"
+	end
+
+	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
+	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
+	if distToLobby <= lobbyRadius then
+		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
+	end
+
+	if char:FindFirstChildOfClass("ForceField") and distToLobby < 1500 then
+		return "lobby", "로비 부근 무적(ForceField)"
+	end
+
+	if HasEmptyOrLobbyEnvId(targetPlr, char) and distToLobby < 1500 then
+		return "lobby", "빈 EnvironmentID"
+	end
+
+	return "match", "매치 좌표/상태"
+end
+
+Ctx.GetEntityLocation = GetEntityLocation
+Ctx.IsPlayerInLobby = function(plr)
+	local loc = GetEntityLocation(plr or LP)
+	return loc == "lobby"
+end
+
+local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
+	if GetEntityLocation(targetPlayer) == "lobby" then
+		return COLOR_LOBBY
+	end
+	local isEnemy = IsEnemy(targetPlayer)
+	local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
+	local isTarget = isEnemy and not isWL
+	if isInfoLabel then
+		return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
+	end
+	return isTarget and COLOR_ENEMY or COLOR_ALLY
+end
 
 local function IsInMatchContext()
 	if IsUnloaded() then
@@ -638,14 +579,8 @@ local function UnS()
 		local c = LP.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		local r = c and c:FindFirstChild("HumanoidRootPart")
-		if h then
-			h.AutoRotate = true
-			h.PlatformStand = false
-		end
-		if r then
-			r.Anchored = false
-			r.AssemblyAngularVelocity = V_z
-		end
+		if h then h.AutoRotate = true end
+		if r then r.AssemblyAngularVelocity = V_z end
 		local t = c and (c:FindFirstChild("Torso") or c:FindFirstChild("LowerTorso"))
 		local rJ = r and r:FindFirstChild("RootJoint") or (t and t:FindFirstChild("Root"))
 		local hd = c and c:FindFirstChild("Head")
