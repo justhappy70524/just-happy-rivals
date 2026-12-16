@@ -87,6 +87,28 @@ local function IsSessionValid(setObj)
 	return setObj and not setObj.Unloaded and _G.JustHappyCurrentToken == Ctx.Token
 end
 
+local function IsInMatchForPickup()
+	if Ctx.IsPlayerInLobby then
+		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, LP)
+		if okLobby and inLobby == true then
+			return false
+		end
+	end
+	if Ctx.InMatch then
+		local okMatch, inMatch = pcall(Ctx.InMatch)
+		if okMatch and type(inMatch) == "boolean" then
+			return inMatch
+		end
+	end
+	if Ctx.IsInMatchContext then
+		local okCtx, inCtx = pcall(Ctx.IsInMatchContext)
+		if okCtx and type(inCtx) == "boolean" then
+			return inCtx
+		end
+	end
+	return true
+end
+
 local function GetDropFolder()
 	return Workspace:FindFirstChild("_drop") or Workspace:FindFirstChild("_Drop") or Workspace:FindFirstChild("Drop")
 end
@@ -198,6 +220,7 @@ local function IsHurt(hum)
 end
 
 local function TryHealInVoid(char, hrp, hum)
+	if not IsInMatchForPickup() then return false end
 	local part, findErr = FindNearestHealDrop(hrp)
 	if not part or not part.Parent then
 		Ctx.LastHealResult = "실패: " .. (findErr or "힐 드롭 없음")
@@ -210,7 +233,7 @@ local function TryHealInVoid(char, hrp, hum)
 
 	for _ = 1, 8 do
 		local curSet = GetSet()
-		if not IsSessionValid(curSet) then break end
+		if not IsSessionValid(curSet) or not IsInMatchForPickup() then break end
 		if not (curSet.Teleport and curSet.Teleport.HemiTPEnabled == true) then break end
 		if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
 		if not part or not part.Parent or not IsHurt(hum) then break end
@@ -240,6 +263,7 @@ local function TryHealInVoid(char, hrp, hum)
 end
 
 local function TryAmmoInVoid(char, hrp, hum)
+	if not IsInMatchForPickup() then return false end
 	local part, findErr = FindNearestAmmoDrop(hrp)
 	if not part or not part.Parent then
 		Ctx.LastAmmoResult = "실패: " .. (findErr or "총알 드롭 없음")
@@ -254,12 +278,11 @@ local function TryAmmoInVoid(char, hrp, hum)
 
 	for _ = 1, 6 do
 		local curSet = GetSet()
-		if not IsSessionValid(curSet) then break end
+		if not IsSessionValid(curSet) or not IsInMatchForPickup() then break end
 		if not (curSet.Teleport and curSet.Teleport.HemiTPEnabled == true) then break end
 		if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
 		if not hum or hum.Health <= 0 then break end
 
-		-- 드롭이 사라졌거나 획득 판정이 일어나면 루프 종료
 		if not part or not part.Parent then
 			collected = true
 			break
@@ -288,7 +311,6 @@ local function TryAmmoInVoid(char, hrp, hum)
 			t_w(delaySec)
 		end
 
-		-- 총알 획득 직후 기다리지 않고 바로 공격 복귀
 		Ctx.ForceAttackReady = true
 		Ctx.LastAmmoResult = string.format("성공 (%s) -> 즉시 공격", targetName)
 		return true
@@ -317,24 +339,23 @@ t_s(function()
 		local hurt = IsHurt(hum)
 		local autoOn = (Set.AutoPickup ~= false)
 		local hemiOn = (Set.Teleport and Set.Teleport.HemiTPEnabled == true)
+		local inMatch = IsInMatchForPickup()
 		local inVoid = (Ctx.IsInVoidPhase == true)
 		local attacking = (Ctx.IsAttackingTarget == true)
 
 		local didAction = false
 
-		if autoOn and hemiOn and inVoid and not attacking and char and hrp and hum and hum.Health > 0 then
-			-- 1) 체력이 부족하면 기존 힐 로직 우선
+		if inMatch and autoOn and hemiOn and inVoid and not attacking and char and hrp and hum and hum.Health > 0 then
 			if hurt and os.clock() - lastHealClock >= 0.45 then
 				lastHealClock = os.clock()
 				didAction = TryHealInVoid(char, hrp, hum)
 			end
 
-			-- 2) 힐이 안 됐거나 체력이 충분할 때 공허 구간 총알 드롭 픽업 -> 즉시 공격 복귀
 			if not didAction and os.clock() - lastAmmoClock >= 0.45 then
 				lastAmmoClock = os.clock()
 				TryAmmoInVoid(char, hrp, hum)
 			end
-		elseif not inVoid then
+		else
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
 		end
@@ -350,6 +371,10 @@ t_s(function()
 				phaseName = "오프"
 				rem = 0
 				moveMsg = "히트앤런 꺼짐"
+			elseif not inMatch then
+				phaseName = "비매치"
+				rem = 0
+				moveMsg = "로비/비매치 대기"
 			elseif Ctx.IsPickingUpDrop then
 				if Ctx.DropTargetType == "총알" then
 					moveMsg = "총알 먹으러 가는 중"
