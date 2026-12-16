@@ -15,13 +15,21 @@ local function GetSet()
 	return Ctx.Set or (_G.JH_Ctx and _G.JH_Ctx.Set)
 end
 
-if GetSet() and GetSet().AutoPickup == nil then
-	GetSet().AutoPickup = true
+local setInit = GetSet()
+if setInit then
+	if setInit.AutoPickup == nil then
+		setInit.AutoPickup = true
+	end
+	if setInit.AmmoAttackDelay == nil then
+		setInit.AmmoAttackDelay = 0 -- 기본 0초: 공허에서 총알 먹자마자 바로 공격
+	end
 end
 
 Ctx.DropTargetType = ""
 Ctx.IsPickingUpDrop = false
+Ctx.ForceAttackReady = false
 Ctx.LastHealResult = "아직 시도 없음"
+Ctx.LastAmmoResult = "아직 시도 없음"
 
 pcall(function()
 	local old = CoreGui:FindFirstChild("JH_StatusBottomHUD")
@@ -75,6 +83,10 @@ botRow.TextXAlignment = Enum.TextXAlignment.Center
 botRow.Text = "체력: 0 / 0 | 힐 필요: 아니오"
 botRow.Parent = hudFrame
 
+local function IsSessionValid(setObj)
+	return setObj and not setObj.Unloaded and _G.JustHappyCurrentToken == Ctx.Token
+end
+
 local function GetDropFolder()
 	return Workspace:FindFirstChild("_drop") or Workspace:FindFirstChild("_Drop") or Workspace:FindFirstChild("Drop")
 end
@@ -97,6 +109,13 @@ local function IsHealName(nameStr)
 	return string.find(low, "health", 1, true) ~= nil
 		or string.find(low, "heal", 1, true) ~= nil
 		or string.find(low, "med", 1, true) ~= nil
+end
+
+local function IsAmmoName(nameStr)
+	local low = s_l(nameStr or "")
+	return string.find(low, "ammo", 1, true) ~= nil
+		or string.find(low, "bullet", 1, true) ~= nil
+		or string.find(low, "shell", 1, true) ~= nil
 end
 
 local function FindNearestHealDrop(hrp)
@@ -144,6 +163,35 @@ local function FindNearestHealDrop(hrp)
 	return nil, "드롭 폴더 내 힐 아이템 없음"
 end
 
+-- 공허 구간 총알 픽업은 드롭 폴더만 빠르게 검사해 불필요한 스캔 부하 방지
+local function FindNearestAmmoDrop(hrp)
+	if not hrp then return nil, "HRP 없음" end
+
+	local folder = GetDropFolder()
+	if not folder then
+		return nil, "드롭 폴더 없음"
+	end
+
+	local bestPart, bestDist = nil, math.huge
+	for _, child in ipairs(folder:GetChildren()) do
+		if IsAmmoName(child.Name) then
+			local part = GetDropPart(child)
+			if part then
+				local d = (part.Position - hrp.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPart = part
+				end
+			end
+		end
+	end
+
+	if bestPart then
+		return bestPart, nil
+	end
+	return nil, "드롭 폴더 내 총알 아이템 없음"
+end
+
 local function IsHurt(hum)
 	if not hum or hum.MaxHealth <= 0 then return false end
 	return hum.Health > 0 and hum.Health < (hum.MaxHealth - 0.5)
@@ -162,7 +210,7 @@ local function TryHealInVoid(char, hrp, hum)
 
 	for _ = 1, 8 do
 		local curSet = GetSet()
-		if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not IsSessionValid(curSet) then break end
 		if not (curSet.Teleport and curSet.Teleport.HemiTPEnabled == true) then break end
 		if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
 		if not part or not part.Parent or not IsHurt(hum) then break end
@@ -191,11 +239,72 @@ local function TryHealInVoid(char, hrp, hum)
 	return false
 end
 
+local function TryAmmoInVoid(char, hrp, hum)
+	local part, findErr = FindNearestAmmoDrop(hrp)
+	if not part or not part.Parent then
+		Ctx.LastAmmoResult = "실패: " .. (findErr or "총알 드롭 없음")
+		return false
+	end
+
+	local targetName = part.Parent and part.Parent.Name or part.Name
+	local collected = false
+
+	Ctx.IsPickingUpDrop = true
+	Ctx.DropTargetType = "총알"
+
+	for _ = 1, 6 do
+		local curSet = GetSet()
+		if not IsSessionValid(curSet) then break end
+		if not (curSet.Teleport and curSet.Teleport.HemiTPEnabled == true) then break end
+		if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
+		if not hum or hum.Health <= 0 then break end
+
+		-- 드롭이 사라졌거나 획득 판정이 일어나면 루프 종료
+		if not part or not part.Parent then
+			collected = true
+			break
+		end
+
+		pcall(function()
+			hrp.AssemblyLinearVelocity = V_z
+			hrp.AssemblyAngularVelocity = V_z
+			char:PivotTo(C_n(part.Position + Vector3.new(0, 1.0, 0)))
+		end)
+		t_w(0.03)
+
+		if not part.Parent then
+			collected = true
+			break
+		end
+	end
+
+	Ctx.IsPickingUpDrop = false
+	Ctx.DropTargetType = ""
+
+	if collected then
+		local curSet = GetSet()
+		local delaySec = math.max(0, tonumber(curSet and curSet.AmmoAttackDelay) or 0)
+		if delaySec > 0 then
+			t_w(delaySec)
+		end
+
+		-- 총알 획득 직후 기다리지 않고 바로 공격 복귀
+		Ctx.ForceAttackReady = true
+		Ctx.LastAmmoResult = string.format("성공 (%s) -> 즉시 공격", targetName)
+		return true
+	end
+
+	Ctx.LastAmmoResult = "대기: 총알 드롭 미획득 (" .. targetName .. ")"
+	return false
+end
+
 t_s(function()
-	local lastAttemptClock = 0
+	local lastHealClock = 0
+	local lastAmmoClock = 0
+
 	while true do
 		local Set = GetSet()
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
+		if not IsSessionValid(Set) then
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
 			pcall(function() hudGui:Destroy() end)
@@ -206,14 +315,24 @@ t_s(function()
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local hurt = IsHurt(hum)
+		local autoOn = (Set.AutoPickup ~= false)
 		local hemiOn = (Set.Teleport and Set.Teleport.HemiTPEnabled == true)
 		local inVoid = (Ctx.IsInVoidPhase == true)
 		local attacking = (Ctx.IsAttackingTarget == true)
 
-		if hurt and Set.AutoPickup ~= false and hemiOn and inVoid and not attacking and char and hrp and hum then
-			if os.clock() - lastAttemptClock >= 0.45 then
-				lastAttemptClock = os.clock()
-				TryHealInVoid(char, hrp, hum)
+		local didAction = false
+
+		if autoOn and hemiOn and inVoid and not attacking and char and hrp and hum and hum.Health > 0 then
+			-- 1) 체력이 부족하면 기존 힐 로직 우선
+			if hurt and os.clock() - lastHealClock >= 0.45 then
+				lastHealClock = os.clock()
+				didAction = TryHealInVoid(char, hrp, hum)
+			end
+
+			-- 2) 힐이 안 됐거나 체력이 충분할 때 공허 구간 총알 드롭 픽업 -> 즉시 공격 복귀
+			if not didAction and os.clock() - lastAmmoClock >= 0.45 then
+				lastAmmoClock = os.clock()
+				TryAmmoInVoid(char, hrp, hum)
 			end
 		elseif not inVoid then
 			Ctx.IsPickingUpDrop = false
@@ -232,9 +351,15 @@ t_s(function()
 				rem = 0
 				moveMsg = "히트앤런 꺼짐"
 			elseif Ctx.IsPickingUpDrop then
-				moveMsg = "힐 먹으러 가는 중"
+				if Ctx.DropTargetType == "총알" then
+					moveMsg = "총알 먹으러 가는 중"
+				else
+					moveMsg = "힐 먹으러 가는 중"
+				end
 			elseif hurt and inVoid and not attacking then
-				moveMsg = "허공 구간 (힐 시도)"
+				moveMsg = "허공 구간 (힐/총알 픽업)"
+			elseif inVoid and not attacking then
+				moveMsg = "허공 구간 (총알 대기/픽업)"
 			elseif hurt and attacking then
 				moveMsg = "공격 중 (다음 허공 대기)"
 			elseif hurt then
@@ -247,6 +372,6 @@ t_s(function()
 			botRow.Text = string.format("체력: %d / %d  |  힐 필요: %s", curHP, maxHP, hurt and "예" or "아니오")
 		end)
 
-		t_w(hurt and 0.08 or 0.2)
+		t_w(hurt and 0.08 or 0.15)
 	end
 end)
