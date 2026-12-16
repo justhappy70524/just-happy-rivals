@@ -36,6 +36,43 @@ local function IsScriptUnloaded(Set)
 	return (not s) or (s.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
 end
 
+local function HasLobbyKeyword(str)
+	local low = s_l(tostring(str or ""))
+	if low == "" then return false end
+	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "hub", 1, true) ~= nil
+		or string.find(low, "waiting", 1, true) ~= nil
+		or string.find(low, "shootingrange", 1, true) ~= nil
+		or string.find(low, "safe", 1, true) ~= nil
+		or string.find(low, "spawn", 1, true) ~= nil
+		or string.find(low, "menu", 1, true) ~= nil
+end
+
+local function IsPlayerInLobbyState(p)
+	if not p then return true end
+	if Ctx.IsPlayerInLobby then
+		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, p)
+		if okLobby and inLobby == true then
+			return true
+		end
+	end
+	if p:GetAttribute("InLobby") == true or p:GetAttribute("InMatch") == false then
+		return true
+	end
+	if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) then
+		return true
+	end
+	local char = p.Character
+	if char then
+		if HasLobbyKeyword(char:GetAttribute("State"))
+			or HasLobbyKeyword(char:GetAttribute("Zone"))
+			or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+			return true
+		end
+	end
+	return false
+end
+
 local function Notify(msg, color)
 	if Ctx.SetBottomStatus then
 		pcall(Ctx.SetBottomStatus, msg, color)
@@ -59,11 +96,8 @@ local function InMatch()
 	if IsScriptUnloaded() then
 		return false
 	end
-	if Ctx.IsInMatchContext then
-		local ok, res = pcall(Ctx.IsInMatchContext)
-		if ok and type(res) == "boolean" then
-			return res
-		end
+	if IsPlayerInLobbyState(LP) then
+		return false
 	end
 	if Ctx.InMatch then
 		local ok, res = pcall(Ctx.InMatch)
@@ -71,10 +105,10 @@ local function InMatch()
 			return res
 		end
 	end
-	if Ctx.IsPlayerInLobby then
-		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, LP)
-		if okLobby and inLobby == true then
-			return false
+	if Ctx.IsInMatchContext then
+		local ok, res = pcall(Ctx.IsInMatchContext)
+		if ok and type(res) == "boolean" then
+			return res
 		end
 	end
 	local char = LP.Character
@@ -92,9 +126,12 @@ local function IsValidEnemy(p, myHrp)
 	if not InMatch() then
 		return false
 	end
-	if Ctx.IsPlayerInLobby then
-		local okLobby, targetInLobby = pcall(Ctx.IsPlayerInLobby, p)
-		if okLobby and targetInLobby == true then
+	if IsPlayerInLobbyState(p) then
+		return false
+	end
+	if Ctx.IsValidEnemy then
+		local ok, res = pcall(Ctx.IsValidEnemy, p)
+		if ok and type(res) == "boolean" and res == false then
 			return false
 		end
 	end
@@ -357,7 +394,7 @@ t_s(function()
 						t_w(0.02)
 					end
 
-					if IsHemiEnabled(GetSet()) and InMatch() then
+					if IsHemiEnabled(GetSet()) and InMatch() and IsValidEnemy(tPlr, mH) then
 						-- [허공 구간]
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
@@ -374,7 +411,7 @@ t_s(function()
 								ResetHemiState("오프")
 								break
 							end
-							if not InMatch() then
+							if not InMatch() or IsPlayerInLobbyState(tPlr) then
 								ClearTargetState()
 								ResetHemiState("대기")
 								break
