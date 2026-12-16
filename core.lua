@@ -168,6 +168,27 @@ Ctx.IsPlayerInLobby = function(plr)
 	return loc == "lobby"
 end
 
+local function GetTeamKey(plr)
+	if not plr then return nil end
+
+	local attrTeam = plr:GetAttribute("TeamID")
+		or plr:GetAttribute("TeamId")
+		or plr:GetAttribute("Team")
+	if attrTeam ~= nil and tostring(attrTeam) ~= "" then
+		return "attr:" .. tostring(attrTeam)
+	end
+
+	if plr.Team then
+		return "team:" .. tostring(plr.Team.Name)
+	end
+
+	if plr.Neutral == false and plr.TeamColor then
+		return "color:" .. tostring(plr.TeamColor.Name)
+	end
+
+	return nil
+end
+
 local function IsSameTeam(targetPlayer)
 	if not targetPlayer or not LP then
 		return false
@@ -176,12 +197,14 @@ local function IsSameTeam(targetPlayer)
 		return true
 	end
 
-	local myTeamId = LP:GetAttribute("TeamID")
-	local theirTeamId = targetPlayer:GetAttribute("TeamID")
+	if Set and Set.Combat and Set.Combat.TeamCheck == false then
+		return false
+	end
 
-	if type(myTeamId) == "string" and type(theirTeamId) == "string"
-		and myTeamId ~= "" and theirTeamId ~= "" then
-		return myTeamId == theirTeamId
+	local myKey = GetTeamKey(LP)
+	local theirKey = GetTeamKey(targetPlayer)
+	if myKey and theirKey then
+		return myKey == theirKey
 	end
 
 	if LP.Team and targetPlayer.Team then
@@ -197,9 +220,6 @@ local function IsEnemy(targetPlayer)
 	end
 	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
 		return false
-	end
-	if Set and Set.Combat and Set.Combat.TeamCheck == false then
-		return true
 	end
 	return not IsSameTeam(targetPlayer)
 end
