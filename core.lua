@@ -181,7 +181,6 @@ local function HasEmptyOrLobbyEnvId(plr, char)
 	return false
 end
 
--- 현재 플레이어 또는 대상 캐릭터의 위치 상태 판별 ("lobby" | "match")
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
 	if not targetPlr then
@@ -290,12 +289,6 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 	local tLoc, tReason = GetEntityLocation(targetPlayer)
 	if tLoc == "lobby" then
 		SetBottomStatus(string.format("[로비 제외] %s (%s)", targetPlayer.Name, tReason), Color3.fromRGB(255, 175, 90))
-		return false
-	end
-
-	local localHrp = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
-	if localHrp and (hrp.Position - localHrp.Position).Magnitude > 350 then
-		SetBottomStatus(string.format("[거리 제외] %s (350 studs 초과)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
