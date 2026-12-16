@@ -25,8 +25,9 @@ local s_l = string.lower
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
-local LOBBY_CENTER = V_n(1305.4, -657.0, 1083.3)
-local LOBBY_RADIUS = 450
+-- 진단으로 확인된 실제 로비 구역 좌표 기준
+local LOBBY_CENTER = V_n(112.9, -679.2, 1200.6)
+local LOBBY_RADIUS = 250
 local cachedLobbyCenter = LOBBY_CENTER
 local lastLobbyAnchorUpdate = 0
 
@@ -179,26 +180,6 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasExplicitMatchSignal(plr, char)
-	if plr then
-		if plr:GetAttribute("InMatch") == true then return true end
-		local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
-		if matchId ~= nil and tostring(matchId) ~= "" then return true end
-		local envId = plr:GetAttribute("EnvironmentID")
-		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
-			return true
-		end
-	end
-	if char then
-		if char:GetAttribute("InMatch") == true then return true end
-		local envId = char:GetAttribute("EnvironmentID")
-		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
-			return true
-		end
-	end
-	return false
-end
-
 local function GetLobbyAnchor()
 	local now = os.clock()
 	if (now - lastLobbyAnchorUpdate) < 5 then
@@ -225,22 +206,6 @@ local function GetLobbyAnchor()
 	return cachedLobbyCenter, LOBBY_RADIUS
 end
 
-local function HasEmptyOrLobbyEnvId(plr, char)
-	if plr then
-		local pEnv = plr:GetAttribute("EnvironmentID")
-		if pEnv ~= nil and tostring(pEnv) == "" then
-			return true
-		end
-	end
-	if char then
-		local cEnv = char:GetAttribute("EnvironmentID")
-		if cEnv ~= nil and tostring(cEnv) == "" then
-			return true
-		end
-	end
-	return false
-end
-
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
 	if not targetPlr then
@@ -264,22 +229,10 @@ local function GetEntityLocation(plrOrLp)
 		return "lobby", "캐릭터 구역/폴더"
 	end
 
-	if HasExplicitMatchSignal(targetPlr, char) then
-		return "match", "매치 속성 확인"
-	end
-
 	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
 	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
 	if distToLobby <= lobbyRadius then
 		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
-	end
-
-	if char:FindFirstChildOfClass("ForceField") and distToLobby < 1500 then
-		return "lobby", "로비 부근 무적(ForceField)"
-	end
-
-	if HasEmptyOrLobbyEnvId(targetPlr, char) and distToLobby < 1500 then
-		return "lobby", "빈 EnvironmentID"
 	end
 
 	return "match", "매치 좌표/상태"
