@@ -1,12 +1,17 @@
 local Ctx = _G.JH_Ctx or {}
 _G.JH_Ctx = Ctx
 
+Ctx.Set = Ctx.Set or {}
+Ctx.Conns = Ctx.Conns or {}
+Ctx.UI = Ctx.UI or {}
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local Stats = game:GetService("Stats")
 local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
+local CoreGui = game:GetService("CoreGui")
 
 local LP = Players.LocalPlayer
 local m_rd, m_ro = math.rad, math.round
@@ -19,6 +24,98 @@ local s_l = string.lower
 
 local Set = Ctx.Set
 local Conns = Ctx.Conns
+
+local statusGui, statusLabel
+local lastStatusText = ""
+local lastStatusClock = 0
+
+local function EnsureBottomStatusGui()
+	if statusLabel and statusLabel.Parent then
+		return statusLabel
+	end
+
+	pcall(function()
+		local oldCore = CoreGui:FindFirstChild("JH_BottomStatusGui")
+		if oldCore then oldCore:Destroy() end
+		local pg = LP:FindFirstChild("PlayerGui")
+		if pg and pg:FindFirstChild("JH_BottomStatusGui") then
+			pg.JH_BottomStatusGui:Destroy()
+		end
+	end)
+
+	local gui = I_n("ScreenGui")
+	gui.Name = "JH_BottomStatusGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 999
+	pcall(function() gui.Parent = CoreGui end)
+	if not gui.Parent then
+		local pg = LP:FindFirstChild("PlayerGui")
+		if pg then gui.Parent = pg end
+	end
+
+	local bar = I_n("Frame")
+	bar.Name = "StatusBar"
+	bar.AnchorPoint = Vector2.new(0.5, 1)
+	bar.Position = UDim2.new(0.5, 0, 1, -18)
+	bar.Size = UDim2.new(0, 560, 0, 32)
+	bar.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	bar.BackgroundTransparency = 0.2
+	bar.BorderSizePixel = 0
+	bar.Parent = gui
+
+	local corner = I_n("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = bar
+
+	local stroke = I_n("UIStroke")
+	stroke.Color = Color3.fromRGB(70, 85, 110)
+	stroke.Thickness = 1
+	stroke.Transparency = 0.35
+	stroke.Parent = bar
+
+	local lbl = I_n("TextLabel")
+	lbl.Name = "StatusLabel"
+	lbl.Size = UDim2.new(1, -20, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.fromRGB(255, 225, 120)
+	lbl.TextXAlignment = Enum.TextXAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Text = "[상태] 대기 중"
+	lbl.Parent = bar
+
+	statusGui = gui
+	statusLabel = lbl
+	return statusLabel
+end
+
+local function SetBottomStatus(msg, color)
+	if Set and Set.Unloaded then return end
+	local text = tostring(msg or "")
+	if text == "" then return end
+
+	local now = os.clock()
+	if text == lastStatusText and (now - lastStatusClock) < 0.8 then
+		return
+	end
+	lastStatusText = text
+	lastStatusClock = now
+
+	Ctx.LastStatus = text
+
+	pcall(function()
+		local lbl = EnsureBottomStatusGui()
+		if lbl then
+			lbl.Text = text
+			lbl.TextColor3 = color or Color3.fromRGB(255, 225, 120)
+		end
+	end)
+end
+
+Ctx.SetBottomStatus = SetBottomStatus
+Ctx.NotifyStatus = SetBottomStatus
 
 local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
@@ -61,6 +158,9 @@ local function IsInMatchContext()
 	if Ctx.InMatch then
 		local ok, res = pcall(Ctx.InMatch)
 		if ok and type(res) == "boolean" then
+			if not res then
+				SetBottomStatus("[로비/비매치] 매치 상태가 아니라 공격을 보류함", Color3.fromRGB(255, 195, 90))
+			end
 			return res
 		end
 	end
@@ -68,6 +168,7 @@ local function IsInMatchContext()
 		return true
 	end
 	if LP:GetAttribute("InMatch") == false or LP:GetAttribute("InLobby") == true then
+		SetBottomStatus("[로비/비매치] 로비 상태라 공격을 보류함", Color3.fromRGB(255, 195, 90))
 		return false
 	end
 	return true
@@ -102,6 +203,7 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Status"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Zone"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Area")) then
+		SetBottomStatus(string.format("[로비 제외] %s (플레이어 로비/구역 속성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -113,17 +215,20 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 	end
 
 	if char:FindFirstChildOfClass("ForceField") then
+		SetBottomStatus(string.format("[로비/무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
 	if HasLobbyKeyword(char:GetAttribute("State"))
 		or HasLobbyKeyword(char:GetAttribute("Zone"))
 		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+		SetBottomStatus(string.format("[로비 제외] %s (캐릭터 로비/구역 단서)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
 	local localHrp = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if localHrp and (hrp.Position - localHrp.Position).Magnitude > 350 then
+		SetBottomStatus(string.format("[거리 제외] %s (350 studs 초과 / 로비 거리 의심)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -145,7 +250,7 @@ local function ResetTargetTrack()
 end
 
 local function ShouldDropTarget(targetPlayer, myHrp, timeoutSec)
-	local limit = timeoutSec or 2.5
+	local limit = timeoutSec or (Set and Set.Combat and Set.Combat.StuckTargetTimeout) or 2.5
 	if not IsValidCombatTarget(targetPlayer, myHrp) then
 		ResetTargetTrack()
 		return true
@@ -173,7 +278,9 @@ local function ShouldDropTarget(targetPlayer, myHrp, timeoutSec)
 	end
 
 	if (now - targetTrack.lastHitClock) >= limit then
+		local droppedName = targetPlayer.Name
 		ResetTargetTrack()
+		SetBottomStatus(string.format("[교착 해제] %s 체력 변화 없음 (%.1fs) -> 다음 대상 전환", droppedName, limit), Color3.fromRGB(255, 120, 120))
 		return true
 	end
 
@@ -226,7 +333,7 @@ local function cKN(vN)
 
 	local b = I_n("Frame")
 	b.Size = UDim2.new(0, 5, 1, 0)
-	b.BackgroundColor3 = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
+	b.BackgroundColor3 = ThemeColors[Set.Visuals and Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
 	b.BorderSizePixel = 0
 	b.BackgroundTransparency = 0
 	b.Parent = f
@@ -308,6 +415,8 @@ local function UnS()
 	t_c(Conns)
 
 	pcall(function()
+		if statusGui then statusGui:Destroy() end
+		statusGui, statusLabel = nil, nil
 		if Ctx.UI then
 			if Ctx.UI.ProfileGui then Ctx.UI.ProfileGui:Destroy() end
 			if Ctx.UI.MainGui then Ctx.UI.MainGui:Destroy() end
@@ -356,10 +465,12 @@ end
 Ctx.Unload = UnS
 _G.JustHappyUnload = UnS
 
+EnsureBottomStatusGui()
+
 local fpsC, cRot, pSA = 0, 0, false
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		local prF = Ctx.UI and Ctx.UI.ProfileGui and Ctx.UI.ProfileGui:FindFirstChildOfClass("Frame")
 		local prT = Ctx.UI and Ctx.UI.ProfileLabel
 
@@ -459,7 +570,7 @@ end)
 local lTC = nil
 local rSC
 rSC = RunService.RenderStepped:Connect(function()
-	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
+	if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then
 		if rSC then rSC:Disconnect() end
 		for _, line in pairs(Tracers) do pcall(function() line:Destroy() end) end
 		t_c(Tracers)
