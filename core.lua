@@ -26,7 +26,7 @@ local Set = Ctx.Set
 local Conns = Ctx.Conns
 
 local LOBBY_CENTER = V_n(1305.4, -657.0, 1083.3)
-local LOBBY_RADIUS = 450
+local LOBBY_RADIUS = 300
 local cachedLobbyCenter = LOBBY_CENTER
 local lastLobbyAnchorUpdate = 0
 
@@ -48,12 +48,29 @@ local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
 	if low == "" then return false end
 	return string.find(low, "lobby", 1, true) ~= nil
-		or string.find(low, "hub", 1, true) ~= nil
 		or string.find(low, "waiting", 1, true) ~= nil
 		or string.find(low, "shootingrange", 1, true) ~= nil
-		or string.find(low, "safe", 1, true) ~= nil
-		or string.find(low, "spawn", 1, true) ~= nil
 		or string.find(low, "menu", 1, true) ~= nil
+end
+
+local function HasExplicitMatchSignal(plr, char)
+	if plr then
+		if plr:GetAttribute("InMatch") == true then return true end
+		local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
+		if matchId ~= nil and tostring(matchId) ~= "" then return true end
+		local envId = plr:GetAttribute("EnvironmentID")
+		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
+			return true
+		end
+	end
+	if char then
+		if char:GetAttribute("InMatch") == true then return true end
+		local envId = char:GetAttribute("EnvironmentID")
+		if envId ~= nil and tostring(envId) ~= "" and not HasLobbyKeyword(envId) then
+			return true
+		end
+	end
+	return false
 end
 
 local function HasAnyLobbyAttribute(inst)
@@ -85,40 +102,23 @@ local function GetLobbyAnchor()
 	end
 	lastLobbyAnchorUpdate = now
 
-	for _, child in ipairs(Workspace:GetChildren()) do
-		if HasLobbyKeyword(child.Name) then
-			local sumPos, cnt = V_z, 0
-			for _, d in ipairs(child:GetDescendants()) do
-				if d:IsA("BasePart") then
-					sumPos = sumPos + d.Position
-					cnt = cnt + 1
-					if cnt >= 60 then break end
-				end
+	local lobbyFolder = Workspace:FindFirstChild("Lobby")
+	if lobbyFolder then
+		local sumPos, cnt = V_z, 0
+		for _, d in ipairs(lobbyFolder:GetDescendants()) do
+			if d:IsA("BasePart") then
+				sumPos = sumPos + d.Position
+				cnt = cnt + 1
+				if cnt >= 60 then break end
 			end
-			if cnt > 0 then
-				cachedLobbyCenter = sumPos / cnt
-				return cachedLobbyCenter, math.max(LOBBY_RADIUS, 800)
-			end
+		end
+		if cnt > 0 then
+			cachedLobbyCenter = sumPos / cnt
+			return cachedLobbyCenter, LOBBY_RADIUS
 		end
 	end
 
-	return cachedLobbyCenter, LOBBY_RADIUS
-end
-
-local function HasEmptyOrLobbyEnvId(plr, char)
-	if plr then
-		local pEnv = plr:GetAttribute("EnvironmentID")
-		if pEnv ~= nil and tostring(pEnv) == "" then
-			return true
-		end
-	end
-	if char then
-		local cEnv = char:GetAttribute("EnvironmentID")
-		if cEnv ~= nil and tostring(cEnv) == "" then
-			return true
-		end
-	end
-	return false
+	return LOBBY_CENTER, LOBBY_RADIUS
 end
 
 local function GetEntityLocation(plrOrLp)
@@ -149,18 +149,14 @@ local function GetEntityLocation(plrOrLp)
 		return "lobby", "캐릭터 구역/폴더"
 	end
 
+	if HasExplicitMatchSignal(targetPlr, char) then
+		return "match", "매치 속성 확인"
+	end
+
 	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
 	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
 	if distToLobby <= lobbyRadius then
 		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
-	end
-
-	if char:FindFirstChildOfClass("ForceField") and distToLobby < 2500 then
-		return "lobby", "로비 부근 무적(ForceField)"
-	end
-
-	if HasEmptyOrLobbyEnvId(targetPlr, char) and distToLobby < 2500 then
-		return "lobby", "빈 EnvironmentID"
 	end
 
 	return "match", "매치 좌표/상태"
@@ -201,6 +197,9 @@ local function IsEnemy(targetPlayer)
 	end
 	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
 		return false
+	end
+	if Set and Set.Combat and Set.Combat.TeamCheck == false then
+		return true
 	end
 	return not IsSameTeam(targetPlayer)
 end
