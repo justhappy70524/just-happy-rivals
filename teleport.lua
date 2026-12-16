@@ -17,6 +17,10 @@ local o_c, t_w, t_s = os.clock, task.wait, task.spawn
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
+Ctx.IsAttackingTarget = false
+Ctx.IsInVoidPhase = false
+Ctx.IsPickingUpDrop = false
+
 local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 
@@ -142,7 +146,12 @@ end))
 -- 히트앤런 + 초고속 회전(Orbit) 통합 루프
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
+			Ctx.IsAttackingTarget = false
+			Ctx.IsInVoidPhase = false
+			break
+		end
+
 		if Set.Teleport and Set.Teleport.HemiTPEnabled and InMatch() then
 			local mC = LP.Character
 			local mH, h = mC and mC:FindFirstChild("HumanoidRootPart"), mC and mC:FindFirstChildOfClass("Humanoid")
@@ -155,6 +164,10 @@ t_s(function()
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
 					local rd = Set.Teleport.HemiRadius or 5000
 					local cY = Set.Teleport.HemiCenterY or 400
+
+					-- [공격 구간]
+					Ctx.IsAttackingTarget = true
+					Ctx.IsInVoidPhase = false
 
 					local attackStart = o_c()
 					local attackDuration = Set.Teleport.HemiAttackTime or 3
@@ -194,6 +207,10 @@ t_s(function()
 						t_w(0.02)
 					end
 
+					-- [허공 대기 구간: 공격이 끝난 뒤에만 드롭 TP 허용]
+					Ctx.IsAttackingTarget = false
+					Ctx.IsInVoidPhase = true
+
 					local voidStart = o_c()
 					local voidDuration = Set.Teleport.HemiVoidTime or 2
 					local voidSpeed = Set.Teleport.VoidSpinSpeed or 7
@@ -214,14 +231,22 @@ t_s(function()
 						end
 						t_w(1 / (voidSpeed * 10))
 					end
+
+					Ctx.IsInVoidPhase = false
 				else
+					Ctx.IsAttackingTarget = false
+					Ctx.IsInVoidPhase = false
 					CurrentTargetPlayer = nil
 					t_w(0.1)
 				end
 			else
+				Ctx.IsAttackingTarget = false
+				Ctx.IsInVoidPhase = false
 				t_w(0.2)
 			end
 		else
+			Ctx.IsAttackingTarget = false
+			Ctx.IsInVoidPhase = false
 			t_w(0.1)
 		end
 	end
