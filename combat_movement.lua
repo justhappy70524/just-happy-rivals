@@ -28,29 +28,6 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasMatchHud()
-	local pg = LP:FindFirstChild("PlayerGui")
-	if not pg then return false end
-	for _, gui in ipairs(pg:GetChildren()) do
-		if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "JH_BottomStatusGui" then
-			for _, d in ipairs(gui:GetDescendants()) do
-				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-					local raw = tostring(d.Text or "")
-					local low = s_l(raw)
-					if string.find(raw, "#1", 1, true)
-						or string.find(raw, "#2", 1, true)
-						or string.find(low, "vs", 1, true)
-						or string.find(low, "round", 1, true)
-						or string.match(raw, "%d+:%d+") then
-						return true
-					end
-				end
-			end
-		end
-	end
-	return false
-end
-
 local function Notify(msg, color)
 	if Ctx.SetBottomStatus then
 		pcall(Ctx.SetBottomStatus, msg, color)
@@ -101,12 +78,7 @@ local function IiM()
 		return false
 	end
 
-	if HasMatchHud() or LP:GetAttribute("InMatch") == true then
-		lastLobbyNotifyState = "in_match"
-		return true
-	end
-
-	lastLobbyNotifyState = "default_match"
+	lastLobbyNotifyState = "in_match"
 	return true
 end
 
