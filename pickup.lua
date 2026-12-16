@@ -71,7 +71,7 @@ botRow.TextColor3 = Color3.fromRGB(175, 225, 195)
 botRow.Font = Enum.Font.GothamBold
 botRow.TextSize = 11
 botRow.TextXAlignment = Enum.TextXAlignment.Center
-botRow.Text = "체력: 0 / 0 | 힐 대기: 아니오"
+botRow.Text = "체력: 0 / 0 | 힐 필요: 아니오"
 botRow.Parent = hudFrame
 
 local function GetDropFolder()
@@ -96,14 +96,20 @@ local function IsHurt(hum)
 	return hum.Health < (hum.MaxHealth - 0.5)
 end
 
+local function IsHemiMainEnabled(Set)
+	local tp = Set and Set.Teleport
+	if not tp then return false end
+	return tp.HemiTPEnabled == true
+end
+
 local function CanHealInVoidNow(Set)
+	if not IsHemiMainEnabled(Set) then
+		return false
+	end
 	if Ctx.IsAttackingTarget then
 		return false
 	end
-	if Set and Set.Teleport and (Set.Teleport.HemiTPEnabled or Set.Teleport.AutoHemiTP) then
-		return Ctx.IsInVoidPhase == true
-	end
-	return false
+	return Ctx.IsInVoidPhase == true
 end
 
 local function FindNearestHealDrop()
@@ -111,19 +117,37 @@ local function FindNearestHealDrop()
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return nil end
 
-	local folder = GetDropFolder()
-	if not folder then return nil end
-
 	local bestPart, bestDist = nil, math.huge
-	for _, child in ipairs(folder:GetChildren()) do
-		local nLow = s_l(child.Name)
-		if string.find(nLow, "health", 1, true) or string.find(nLow, "heal", 1, true) then
-			local part = GetDropPart(child)
-			if part then
-				local dist = (part.Position - hrp.Position).Magnitude
+	local folder = GetDropFolder()
+	if folder then
+		for _, child in ipairs(folder:GetChildren()) do
+			local nLow = s_l(child.Name)
+			if string.find(nLow, "health", 1, true) or string.find(nLow, "heal", 1, true) then
+				local part = GetDropPart(child)
+				if part then
+					local dist = (part.Position - hrp.Position).Magnitude
+					if dist < bestDist then
+						bestDist = dist
+						bestPart = part
+					end
+				end
+			end
+		end
+	end
+
+	if bestPart then
+		return bestPart
+	end
+
+	-- 폴더가 없거나 비어 있을 때를 대비해 _drop 계열 하위 파트 탐색
+	for _, d in ipairs(Workspace:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "Primary" and d.Parent then
+			local pLow = s_l(d.Parent.Name)
+			if string.find(pLow, "health", 1, true) or string.find(pLow, "heal", 1, true) then
+				local dist = (d.Position - hrp.Position).Magnitude
 				if dist < bestDist then
 					bestDist = dist
-					bestPart = part
+					bestPart = d
 				end
 			end
 		end
@@ -131,7 +155,7 @@ local function FindNearestHealDrop()
 	return bestPart
 end
 
--- 하단 HUD 갱신 루프 (가볍게 0.2초 간격)
+-- 하단 HUD 갱신 루프
 t_s(function()
 	while true do
 		local Set = GetSet()
@@ -152,7 +176,11 @@ t_s(function()
 			local rem = tonumber(Ctx.PhaseRemaining) or 0
 			local moveMsg = "대기 중"
 
-			if Ctx.IsPickingUpDrop then
+			if not IsHemiMainEnabled(Set) then
+				phaseName = "오프"
+				rem = 0
+				moveMsg = "히트앤런 꺼짐"
+			elseif Ctx.IsPickingUpDrop then
 				moveMsg = "힐 먹으러 가는 중"
 			elseif hurt and Ctx.IsInVoidPhase then
 				moveMsg = "허공 구간 (힐 이동 준비)"
@@ -166,7 +194,7 @@ t_s(function()
 			botRow.Text = string.format("체력: %d / %d  |  힐 필요: %s", curHP, maxHP, hurt and "예" or "아니오")
 		end)
 
-		t_w(0.2)
+		t_w(0.15)
 	end
 end)
 
@@ -195,10 +223,11 @@ t_s(function()
 						Ctx.IsPickingUpDrop = true
 						Ctx.DropTargetType = "힐"
 
-						local deadline = os.clock() + 0.22
+						local deadline = os.clock() + 0.25
 						while os.clock() < deadline do
 							local curSet = GetSet()
 							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+							if not IsHemiMainEnabled(curSet) then break end
 							if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
 							if not IsHurt(hum) then break end
 							if not targetPart or not targetPart.Parent then break end
@@ -206,7 +235,7 @@ t_s(function()
 							hrp.AssemblyLinearVelocity = V_z
 							hrp.AssemblyAngularVelocity = V_z
 							char:PivotTo(C_n(targetPart.Position + Vector3.new(0, 1, 0)))
-							t_w(0.03)
+							t_w(0.02)
 						end
 
 						Ctx.IsPickingUpDrop = false
@@ -219,9 +248,9 @@ t_s(function()
 		if not hurt then
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
-			t_w(0.35)
+			t_w(0.3)
 		else
-			t_w(0.15)
+			t_w(0.08)
 		end
 	end
 end)
