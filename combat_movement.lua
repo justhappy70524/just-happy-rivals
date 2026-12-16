@@ -1,6 +1,9 @@
 local Ctx = _G.JH_Ctx or {}
 _G.JH_Ctx = Ctx
 
+Ctx.Set = Ctx.Set or {}
+Ctx.Conns = Ctx.Conns or {}
+
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
@@ -13,6 +16,8 @@ local t_w, t_s, t_d = task.wait, task.spawn, task.delay
 
 local Set = Ctx.Set
 local Conns = Ctx.Conns
+
+local lastLobbyNotifyState = nil
 
 local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
@@ -27,22 +32,17 @@ local function HasMatchHud()
 	local pg = LP:FindFirstChild("PlayerGui")
 	if not pg then return false end
 	for _, gui in ipairs(pg:GetChildren()) do
-		if gui:IsA("ScreenGui") and gui.Enabled then
-			local n = s_l(gui.Name)
-			if string.find(n, "match", 1, true)
-				or string.find(n, "score", 1, true)
-				or string.find(n, "hud", 1, true)
-				or string.find(n, "duel", 1, true)
-				or string.find(n, "round", 1, true) then
-				for _, d in ipairs(gui:GetDescendants()) do
-					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-						local txt = s_l(tostring(d.Text or ""))
-						if string.find(txt, "#1", 1, true)
-							or string.find(txt, "vs", 1, true)
-							or string.find(txt, "round", 1, true)
-							or string.match(txt, "%d+:%d+") then
-							return true
-						end
+		if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "JH_BottomStatusGui" then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+					local raw = tostring(d.Text or "")
+					local low = s_l(raw)
+					if string.find(raw, "#1", 1, true)
+						or string.find(raw, "#2", 1, true)
+						or string.find(low, "vs", 1, true)
+						or string.find(low, "round", 1, true)
+						or string.match(raw, "%d+:%d+") then
+						return true
 					end
 				end
 			end
@@ -84,27 +84,30 @@ local function IsEnemy(p)
 end
 
 local function IiM()
-	if LP:GetAttribute("InMatch") == false or LP:GetAttribute("InLobby") == true then
-		Notify("[로비/비매치] 로비 속성 감지 -> 매치 아님", Color3.fromRGB(255, 195, 90))
+	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
+		if lastLobbyNotifyState ~= "attr_lobby" then
+			lastLobbyNotifyState = "attr_lobby"
+			Notify("[로비/비매치] 로비 속성 감지 -> 전투/이동 보류", Color3.fromRGB(255, 195, 90))
+		end
 		return false
 	end
 
 	local char = LP.Character
 	if char and (HasLobbyKeyword(char:GetAttribute("State")) or HasLobbyKeyword(char:GetAttribute("Zone")) or HasLobbyKeyword(char.Parent and char.Parent.Name)) then
-		Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+		if lastLobbyNotifyState ~= "char_lobby" then
+			lastLobbyNotifyState = "char_lobby"
+			Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+		end
 		return false
 	end
 
-	if HasMatchHud() then
+	if HasMatchHud() or LP:GetAttribute("InMatch") == true then
+		lastLobbyNotifyState = "in_match"
 		return true
 	end
 
-	if LP:GetAttribute("InMatch") == true then
-		return true
-	end
-
-	Notify("[로비/비매치] 매치 HUD 미감지 -> 로비/대기 상태로 판별", Color3.fromRGB(255, 195, 90))
-	return false
+	lastLobbyNotifyState = "default_match"
+	return true
 end
 
 local function IvE(p)
@@ -116,8 +119,8 @@ local function IvE(p)
 
 	if Ctx.IsValidCombatTarget then
 		local ok, valid = pcall(Ctx.IsValidCombatTarget, p, myHrp)
-		if ok then
-			return valid == true
+		if ok and type(valid) == "boolean" then
+			return valid
 		end
 	end
 
@@ -125,7 +128,7 @@ local function IvE(p)
 	local h = p.Character:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 then return false end
 	if p.Character:FindFirstChildOfClass("ForceField") then
-		Notify(string.format("[로비/무적 제외] %s (ForceField 활성)", p.Name), Color3.fromRGB(255, 175, 90))
+		Notify(string.format("[무적 제외] %s (ForceField 활성)", p.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 	if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) or HasLobbyKeyword(p.Character:GetAttribute("State")) or HasLobbyKeyword(p.Character:GetAttribute("Zone")) then
@@ -141,7 +144,7 @@ local function IvE(p)
 end
 
 local function FWSP()
-	if not Set or not Set.Combat or not Set.Combat.AutoPickWeapons or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or not Set.Combat or not Set.Combat.AutoPickWeapons or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local re = r and r:FindFirstChild("Replication")
@@ -159,7 +162,7 @@ local function FWSP()
 end
 
 local function FMP()
-	if not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local m = r and r:FindFirstChild("Matchmaking")
@@ -186,7 +189,7 @@ Ctx.JoinMatch = FMP
 -- 오토 리스폰 (사망 시 스페이스바 연타)
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.AutoRespawn then
 			pcall(function()
 				local c = LP.Character
@@ -205,7 +208,7 @@ end)
 -- 지정 무기 슬롯 키 반복 연사
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.AutoWeaponSwitch and IiM() then
 			pcall(function()
 				local slotIdx = tonumber(Set.Movement.WeaponSlotIndex) or 1
@@ -226,7 +229,7 @@ end)
 -- 캐릭터 몸체 자동 회전
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.BodySpin and IiM() then
 			pcall(function()
 				local c = LP.Character
@@ -250,7 +253,7 @@ local function StartAutoFire()
 	isFiringLoopActive = true
 	t_s(function()
 		while isMouseDown do
-			if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+			if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 			if IiM() then
 				pcall(function()
 					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
@@ -278,7 +281,8 @@ t_i(Conns, UserInputService.InputEnded:Connect(function(input)
 end))
 
 t_i(Conns, LP.CharacterAdded:Connect(function()
-	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
+	lastLobbyNotifyState = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
 	end
