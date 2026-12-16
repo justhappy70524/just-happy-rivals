@@ -57,7 +57,7 @@ local function EnsureBottomStatusGui()
 	bar.Name = "StatusBar"
 	bar.AnchorPoint = Vector2.new(1, 1)
 	bar.Position = UDim2.new(1, -20, 1, -18)
-	bar.Size = UDim2.new(0, 440, 0, 28)
+	bar.Size = UDim2.new(0, 460, 0, 28)
 	bar.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
 	bar.BackgroundTransparency = 0.25
 	bar.BorderSizePixel = 0
@@ -83,7 +83,7 @@ local function EnsureBottomStatusGui()
 	lbl.TextColor3 = Color3.fromRGB(255, 225, 120)
 	lbl.TextXAlignment = Enum.TextXAlignment.Right
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl.Text = "[상태] 준비 완료"
+	lbl.Text = "[위치] 확인 중"
 	lbl.Parent = bar
 
 	statusGui = gui
@@ -152,22 +152,97 @@ local function HasMatchHud()
 	return false
 end
 
+-- 로비 구역 폴더/오브젝트 좌표 및 로비 플레이어 군집 중심 계산
+local function GetLobbyAnchor()
+	for _, inst in ipairs(Workspace:GetChildren()) do
+		if HasLobbyKeyword(inst.Name) then
+			if inst:IsA("BasePart") then
+				return inst.Position, 95
+			elseif inst:IsA("Model") then
+				local ok, pivot = pcall(function() return inst:GetPivot().Position end)
+				if ok and pivot then
+					return pivot, 95
+				end
+			elseif inst:IsA("Folder") then
+				local sumPos, cnt = V_z, 0
+				for _, d in ipairs(inst:GetDescendants()) do
+					if d:IsA("BasePart") and cnt < 40 then
+						sumPos = sumPos + d.Position
+						cnt = cnt + 1
+					end
+				end
+				if cnt > 0 then
+					return sumPos / cnt, 95
+				end
+			end
+		end
+	end
+
+	-- 명시적 로비 오브젝트가 없을 때 ForceField가 붙은 비전투 인원 위치로 로비 군집 추정
+	local ffSum, ffCnt = V_z, 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LP and p.Character then
+			local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+			local ff = p.Character:FindFirstChildOfClass("ForceField")
+			if hrp and ff then
+				ffSum = ffSum + hrp.Position
+				ffCnt = ffCnt + 1
+			end
+		end
+	end
+	if ffCnt >= 2 then
+		return ffSum / ffCnt, 75
+	end
+
+	return nil, 0
+end
+
+-- 현재 플레이어 또는 대상 캐릭터의 위치 상태 판별 ("lobby" | "match")
+local function GetEntityLocation(plrOrLp)
+	local targetPlr = plrOrLp or LP
+	local char = targetPlr.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if targetPlr:GetAttribute("InLobby") == true or targetPlr:GetAttribute("InMatch") == false then
+		return "lobby", "속성(InLobby/InMatch)"
+	end
+
+	if char then
+		if HasLobbyKeyword(char:GetAttribute("State"))
+			or HasLobbyKeyword(char:GetAttribute("Zone"))
+			or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+			return "lobby", "캐릭터 구역/폴더"
+		end
+		if char:FindFirstChildOfClass("ForceField") and not HasMatchHud() then
+			return "lobby", "무적(ForceField) 대기"
+		end
+	end
+
+	if hrp then
+		local lobbyCenter, lobbyRadius = GetLobbyAnchor()
+		if lobbyCenter and lobbyRadius > 0 then
+			local distToLobby = (hrp.Position - lobbyCenter).Magnitude
+			if distToLobby <= lobbyRadius and not HasMatchHud() then
+				return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
+			end
+		end
+	end
+
+	if HasMatchHud() or targetPlr:GetAttribute("InMatch") == true then
+		return "match", "매치 HUD/속성"
+	end
+
+	return "match", "기본 교전 구역"
+end
+
+Ctx.GetEntityLocation = GetEntityLocation
+
 local function IsInMatchContext()
-	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
-		SetBottomStatus("[로비/비매치] 로비 속성 감지 -> 전투 보류", Color3.fromRGB(255, 195, 90))
+	local loc, reason = GetEntityLocation(LP)
+	if loc == "lobby" then
+		SetBottomStatus(string.format("[위치: 로비] %s -> 전투 보류", reason), Color3.fromRGB(255, 195, 90))
 		return false
 	end
-
-	local char = LP.Character
-	if char and (HasLobbyKeyword(char:GetAttribute("State")) or HasLobbyKeyword(char:GetAttribute("Zone")) or HasLobbyKeyword(char.Parent and char.Parent.Name)) then
-		SetBottomStatus("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
-		return false
-	end
-
-	if HasMatchHud() or LP:GetAttribute("InMatch") == true then
-		return true
-	end
-
 	return true
 end
 
@@ -200,7 +275,7 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Status"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Zone"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Area")) then
-		SetBottomStatus(string.format("[로비 제외] %s (플레이어 로비/구역 속성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
+		SetBottomStatus(string.format("[로비 제외] %s (플레이어 로비 속성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -216,16 +291,15 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		return false
 	end
 
-	if HasLobbyKeyword(char:GetAttribute("State"))
-		or HasLobbyKeyword(char:GetAttribute("Zone"))
-		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-		SetBottomStatus(string.format("[로비 제외] %s (캐릭터 로비/구역 단서)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
+	local tLoc, tReason = GetEntityLocation(targetPlayer)
+	if tLoc == "lobby" then
+		SetBottomStatus(string.format("[로비 제외] %s (%s)", targetPlayer.Name, tReason), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
 	local localHrp = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if localHrp and (hrp.Position - localHrp.Position).Magnitude > 350 then
-		SetBottomStatus(string.format("[거리 제외] %s (350 studs 초과 / 로비 거리 의심)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
+		SetBottomStatus(string.format("[거리 제외] %s (350 studs 초과)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
