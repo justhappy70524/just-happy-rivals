@@ -168,25 +168,42 @@ Ctx.IsPlayerInLobby = function(plr)
 	return loc == "lobby"
 end
 
-local function GetTeamKey(plr)
-	if not plr then return nil end
+local function NormalizeTeamValue(val)
+	if val == nil then return nil end
+	local s = s_l(tostring(val))
+	s = string.gsub(s, "^team[_:%-%s]*", "")
+	if s == "" then return nil end
+	return s
+end
 
-	local attrTeam = plr:GetAttribute("TeamID")
-		or plr:GetAttribute("TeamId")
-		or plr:GetAttribute("Team")
-	if attrTeam ~= nil and tostring(attrTeam) ~= "" then
-		return "attr:" .. tostring(attrTeam)
+local function CollectTeamSignals(plr)
+	local signals = {}
+	if not plr then return signals end
+
+	local attrKeys = { "TeamID", "TeamId", "Team", "Squad", "SquadID", "Side", "Faction" }
+	for _, k in ipairs(attrKeys) do
+		local v = plr:GetAttribute(k)
+		local norm = NormalizeTeamValue(v)
+		if norm then
+			t_i(signals, k .. ":" .. norm)
+		end
 	end
 
 	if plr.Team then
-		return "team:" .. tostring(plr.Team.Name)
+		local tn = NormalizeTeamValue(plr.Team.Name)
+		if tn then
+			t_i(signals, "team:" .. tn)
+		end
 	end
 
 	if plr.Neutral == false and plr.TeamColor then
-		return "color:" .. tostring(plr.TeamColor.Name)
+		local cn = NormalizeTeamValue(plr.TeamColor.Name)
+		if cn then
+			t_i(signals, "color:" .. cn)
+		end
 	end
 
-	return nil
+	return signals
 end
 
 local function IsSameTeam(targetPlayer)
@@ -201,14 +218,28 @@ local function IsSameTeam(targetPlayer)
 		return false
 	end
 
-	local myKey = GetTeamKey(LP)
-	local theirKey = GetTeamKey(targetPlayer)
-	if myKey and theirKey then
-		return myKey == theirKey
+	if LP.Team and targetPlayer.Team and LP.Team == targetPlayer.Team then
+		return true
 	end
 
-	if LP.Team and targetPlayer.Team then
-		return LP.Team == targetPlayer.Team
+	if LP.Neutral == false and targetPlayer.Neutral == false and LP.TeamColor and targetPlayer.TeamColor and LP.TeamColor == targetPlayer.TeamColor then
+		return true
+	end
+
+	local myTeamId = NormalizeTeamValue(LP:GetAttribute("TeamID") or LP:GetAttribute("TeamId") or LP:GetAttribute("Team"))
+	local theirTeamId = NormalizeTeamValue(targetPlayer:GetAttribute("TeamID") or targetPlayer:GetAttribute("TeamId") or targetPlayer:GetAttribute("Team"))
+	if myTeamId and theirTeamId then
+		return myTeamId == theirTeamId
+	end
+
+	local mySignals = CollectTeamSignals(LP)
+	local theirSignals = CollectTeamSignals(targetPlayer)
+	for _, ms in ipairs(mySignals) do
+		for _, ts in ipairs(theirSignals) do
+			if ms == ts then
+				return true
+			end
+		end
 	end
 
 	return false
@@ -221,7 +252,10 @@ local function IsEnemy(targetPlayer)
 	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
 		return false
 	end
-	return not IsSameTeam(targetPlayer)
+	if IsSameTeam(targetPlayer) then
+		return false
+	end
+	return true
 end
 
 local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
