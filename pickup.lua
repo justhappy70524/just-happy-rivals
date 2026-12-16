@@ -21,6 +21,7 @@ end
 
 Ctx.DropTargetType = ""
 Ctx.IsPickingUpDrop = false
+Ctx.LastHealResult = "아직 시도 없음"
 
 pcall(function()
 	local old = CoreGui:FindFirstChild("JH_StatusBottomHUD")
@@ -60,7 +61,7 @@ topRow.TextColor3 = Color3.fromRGB(240, 245, 255)
 topRow.Font = Enum.Font.GothamBold
 topRow.TextSize = 12
 topRow.TextXAlignment = Enum.TextXAlignment.Center
-topRow.Text = "대기 (0.0s) | 대기 중"
+topRow.Text = "오프 (0.0s) | 히트앤런 꺼짐"
 topRow.Parent = hudFrame
 
 local botRow = Instance.new("TextLabel")
@@ -91,37 +92,107 @@ local function GetDropPart(inst)
 	return nil
 end
 
-local function IsHurt(hum)
-	if not hum or hum.MaxHealth <= 0 then return false end
-	return hum.Health < (hum.MaxHealth - 0.5)
+local function IsHealName(nameStr)
+	local low = s_l(nameStr or "")
+	return string.find(low, "health", 1, true) ~= nil
+		or string.find(low, "heal", 1, true) ~= nil
+		or string.find(low, "med", 1, true) ~= nil
 end
 
-local function FindNearestHealDrop()
-	local char = LP.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return nil end
+local function FindNearestHealDrop(hrp)
+	if not hrp then return nil, "HRP 없음" end
 
 	local folder = GetDropFolder()
-	if not folder then return nil end
-
 	local bestPart, bestDist = nil, math.huge
-	for _, child in ipairs(folder:GetChildren()) do
-		local nLow = s_l(child.Name)
-		if string.find(nLow, "health", 1, true) or string.find(nLow, "heal", 1, true) then
-			local part = GetDropPart(child)
-			if part then
-				local dist = (part.Position - hrp.Position).Magnitude
-				if dist < bestDist then
-					bestDist = dist
-					bestPart = part
+
+	if folder then
+		for _, child in ipairs(folder:GetChildren()) do
+			if IsHealName(child.Name) then
+				local part = GetDropPart(child)
+				if part then
+					local d = (part.Position - hrp.Position).Magnitude
+					if d < bestDist then
+						bestDist = d
+						bestPart = part
+					end
 				end
 			end
 		end
 	end
-	return bestPart
+
+	if bestPart then
+		return bestPart, nil
+	end
+
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Parent and IsHealName(desc.Parent.Name) then
+			local d = (desc.Position - hrp.Position).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestPart = desc
+			end
+		end
+	end
+
+	if bestPart then
+		return bestPart, nil
+	end
+
+	if not folder then
+		return nil, "드롭 폴더(_drop/_Drop/Drop) 및 힐 파트 없음"
+	end
+	return nil, "드롭 폴더 내 힐 아이템 없음"
+end
+
+local function IsHurt(hum)
+	if not hum or hum.MaxHealth <= 0 then return false end
+	return hum.Health > 0 and hum.Health < (hum.MaxHealth - 0.5)
+end
+
+local function TryHealInVoid(char, hrp, hum)
+	local part, findErr = FindNearestHealDrop(hrp)
+	if not part or not part.Parent then
+		Ctx.LastHealResult = "실패: " .. (findErr or "힐 드롭 없음")
+		return false
+	end
+
+	local beforeHP = hum.Health
+	Ctx.IsPickingUpDrop = true
+	Ctx.DropTargetType = "힐"
+
+	for _ = 1, 8 do
+		local curSet = GetSet()
+		if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not (curSet.Teleport and curSet.Teleport.HemiTPEnabled == true) then break end
+		if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
+		if not part or not part.Parent or not IsHurt(hum) then break end
+
+		pcall(function()
+			hrp.AssemblyLinearVelocity = V_z
+			hrp.AssemblyAngularVelocity = V_z
+			char:PivotTo(C_n(part.Position + Vector3.new(0, 1.2, 0)))
+		end)
+		t_w(0.03)
+		if hum.Health > beforeHP + 0.1 or hum.Health >= hum.MaxHealth - 0.5 then
+			break
+		end
+	end
+
+	Ctx.IsPickingUpDrop = false
+	Ctx.DropTargetType = ""
+
+	local afterHP = hum.Health
+	if afterHP > beforeHP + 0.1 then
+		Ctx.LastHealResult = string.format("성공: %.0f -> %.0f (+%.0f)", beforeHP, afterHP, afterHP - beforeHP)
+		return true
+	end
+
+	Ctx.LastHealResult = string.format("실패: 체력 변화 없음 (%.0f -> %.0f)", beforeHP, afterHP)
+	return false
 end
 
 t_s(function()
+	local lastAttemptClock = 0
 	while true do
 		local Set = GetSet()
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
@@ -134,34 +205,17 @@ t_s(function()
 		local char = LP.Character
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local hurt = (hum and hum.Health > 0 and IsHurt(hum)) or false
-
+		local hurt = IsHurt(hum)
 		local hemiOn = (Set.Teleport and Set.Teleport.HemiTPEnabled == true)
 		local inVoid = (Ctx.IsInVoidPhase == true)
 		local attacking = (Ctx.IsAttackingTarget == true)
 
-		if hurt and Set.AutoPickup ~= false and hemiOn and inVoid and not attacking and char and hrp then
-			local targetPart = FindNearestHealDrop()
-			if targetPart and targetPart.Parent then
-				Ctx.IsPickingUpDrop = true
-				Ctx.DropTargetType = "힐"
-
-				local deadline = os.clock() + 0.25
-				while os.clock() < deadline do
-					if not targetPart or not targetPart.Parent then break end
-					if not IsHurt(hum) or hum.Health <= 0 then break end
-					if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
-
-					hrp.AssemblyLinearVelocity = V_z
-					hrp.AssemblyAngularVelocity = V_z
-					char:PivotTo(C_n(targetPart.Position + Vector3.new(0, 1, 0)))
-					t_w(0.02)
-				end
-
-				Ctx.IsPickingUpDrop = false
-				Ctx.DropTargetType = ""
+		if hurt and Set.AutoPickup ~= false and hemiOn and inVoid and not attacking and char and hrp and hum then
+			if os.clock() - lastAttemptClock >= 0.45 then
+				lastAttemptClock = os.clock()
+				TryHealInVoid(char, hrp, hum)
 			end
-		else
+		elseif not inVoid then
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
 		end
@@ -179,18 +233,20 @@ t_s(function()
 				moveMsg = "히트앤런 꺼짐"
 			elseif Ctx.IsPickingUpDrop then
 				moveMsg = "힐 먹으러 가는 중"
-			elseif hurt and inVoid then
-				moveMsg = "허공 구간 (힐 가능)"
+			elseif hurt and inVoid and not attacking then
+				moveMsg = "허공 구간 (힐 시도)"
+			elseif hurt and attacking then
+				moveMsg = "공격 중 (다음 허공 대기)"
 			elseif hurt then
-				moveMsg = "체력 감소 (다음 허공 대기)"
+				moveMsg = "체력 감소 (허공 대기)"
 			elseif attacking then
-				moveMsg = "공격 중 (힐 잠금)"
+				moveMsg = "공격 중"
 			end
 
 			topRow.Text = string.format("%s (%.1fs)  |  %s", phaseName, rem, moveMsg)
 			botRow.Text = string.format("체력: %d / %d  |  힐 필요: %s", curHP, maxHP, hurt and "예" or "아니오")
 		end)
 
-		t_w(hurt and 0.08 or 0.25)
+		t_w(hurt and 0.08 or 0.2)
 	end
 end)
