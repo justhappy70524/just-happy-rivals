@@ -31,6 +31,11 @@ local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
 
+local function IsScriptUnloaded(Set)
+	local s = Set or GetSet()
+	return (not s) or (s.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
+end
+
 local function Notify(msg, color)
 	if Ctx.SetBottomStatus then
 		pcall(Ctx.SetBottomStatus, msg, color)
@@ -50,9 +55,48 @@ local function GSN(n)
 	return nil
 end
 
+local function InMatch()
+	if IsScriptUnloaded() then
+		return false
+	end
+	if Ctx.IsInMatchContext then
+		local ok, res = pcall(Ctx.IsInMatchContext)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+	if Ctx.InMatch then
+		local ok, res = pcall(Ctx.InMatch)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+	if Ctx.IsPlayerInLobby then
+		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, LP)
+		if okLobby and inLobby == true then
+			return false
+		end
+	end
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return char ~= nil and hum ~= nil and hum.Health > 0
+end
+
 local function IsValidEnemy(p, myHrp)
+	if IsScriptUnloaded() then
+		return false
+	end
 	if not p or p == LP then
 		return false
+	end
+	if not InMatch() then
+		return false
+	end
+	if Ctx.IsPlayerInLobby then
+		local okLobby, targetInLobby = pcall(Ctx.IsPlayerInLobby, p)
+		if okLobby and targetInLobby == true then
+			return false
+		end
 	end
 	local hrpRef = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if Ctx.IsValidCombatTarget then
@@ -73,26 +117,18 @@ local function IsValidEnemy(p, myHrp)
 	return char ~= nil and hrp ~= nil and hum ~= nil and hum.Health > 0 and char:FindFirstChildOfClass("ForceField") == nil
 end
 
-local function InMatch()
-	if Ctx.IsInMatchContext then
-		local ok, res = pcall(Ctx.IsInMatchContext)
-		if ok and type(res) == "boolean" then
-			return res
-		end
+local function ClearTargetState()
+	CurrentTargetPlayer = nil
+	cTP = nil
+	cTarg = nil
+	if Ctx.ResetTargetTrack then
+		pcall(Ctx.ResetTargetTrack)
 	end
-	if Ctx.InMatch then
-		local ok, res = pcall(Ctx.InMatch)
-		if ok and type(res) == "boolean" then
-			return res
-		end
-	end
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	return char ~= nil and hum ~= nil and hum.Health > 0
 end
 
 local function ShouldDropCurrentTarget(plr, myHrp)
 	if not plr then return true end
+	if not InMatch() then return true end
 	if Ctx.ShouldDropTarget then
 		local ok, shouldDrop = pcall(Ctx.ShouldDropTarget, plr, myHrp)
 		if ok and shouldDrop == true then
@@ -118,14 +154,8 @@ end
 local function GetBestTarget()
 	local mC = LP.Character
 	local mH = mC and mC:FindFirstChild("HumanoidRootPart")
-	if not mH then
-		CurrentTargetPlayer = nil
-		return nil, nil
-	end
-
-	if not InMatch() then
-		CurrentTargetPlayer = nil
-		if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
+	if not mH or not InMatch() then
+		ClearTargetState()
 		return nil, nil
 	end
 
@@ -174,11 +204,10 @@ local function GetBestTarget()
 end
 
 local function TT()
+	if IsScriptUnloaded() then return end
 	if Ctx.IsPickingUpDrop then return end
 	if not InMatch() then
-		cTP = nil
-		cTarg = nil
-		CurrentTargetPlayer = nil
+		ClearTargetState()
 		local now = o_c()
 		if now - lastTpLobbyNotify > 2.0 then
 			lastTpLobbyNotify = now
@@ -239,8 +268,7 @@ Ctx.GetBestTarget = GetBestTarget
 
 t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
 	if not gp and (input.KeyCode == Enum.KeyCode.Nine or input.KeyCode == Enum.KeyCode.KeypadNine) then
-		CurrentTargetPlayer = nil
-		if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
+		ClearTargetState()
 	end
 end))
 
@@ -248,7 +276,7 @@ end))
 t_s(function()
 	while true do
 		local Set = GetSet()
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then
+		if IsScriptUnloaded(Set) then
 			ResetHemiState("종료")
 			break
 		end
@@ -257,8 +285,7 @@ t_s(function()
 			ResetHemiState("오프")
 			t_w(0.08)
 		elseif not InMatch() then
-			CurrentTargetPlayer = nil
-			if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
+			ClearTargetState()
 			ResetHemiState("대기")
 			t_w(0.15)
 		else
@@ -267,7 +294,7 @@ t_s(function()
 			if mH and h and h.Health > 0 then
 				local cC = Workspace.CurrentCamera
 				local tH, tPlr = GetBestTarget()
-				if tH and tH.Parent and tPlr then
+				if tH and tH.Parent and tPlr and IsValidEnemy(tPlr, mH) then
 					local tC = tH.Parent
 					local partName = (Set.Combat and Set.Combat.TargetPart) or "Head"
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
@@ -287,11 +314,11 @@ t_s(function()
 
 					while true do
 						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) or not IsHemiEnabled(curSet) then
+						if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
 							ResetHemiState("오프")
 							break
 						end
-						if not InMatch() or ShouldDropCurrentTarget(tPlr, mH) then
+						if not InMatch() or not IsValidEnemy(tPlr, mH) or ShouldDropCurrentTarget(tPlr, mH) then
 							CurrentTargetPlayer = nil
 							break
 						end
@@ -299,15 +326,15 @@ t_s(function()
 						local rem = math.max(0, attackDuration - elapsed)
 						Ctx.PhaseRemaining = rem
 						if elapsed >= attackDuration then break end
-						if not tPlr or not tPlr.Character or not tPlr.Character:FindFirstChild("HumanoidRootPart") then
+
+						local curHrp = tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")
+						local humCheck = tPlr.Character and tPlr.Character:FindFirstChildOfClass("Humanoid")
+						if not curHrp or not humCheck or humCheck.Health <= 0 then
 							CurrentTargetPlayer = nil
 							break
 						end
-						local humCheck = tPlr.Character:FindFirstChildOfClass("Humanoid")
-						if humCheck and humCheck.Health <= 0 then
-							CurrentTargetPlayer = nil
-							break
-						end
+						tH = curHrp
+						tHd = tPlr.Character:FindFirstChild(partName) or tPlr.Character:FindFirstChild("Head") or tH
 
 						if not Ctx.IsPickingUpDrop then
 							pcall(function()
@@ -343,12 +370,12 @@ t_s(function()
 
 						while true do
 							local curSet = GetSet()
-							if not curSet or curSet.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) or not IsHemiEnabled(curSet) then
+							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
 								ResetHemiState("오프")
 								break
 							end
 							if not InMatch() then
-								CurrentTargetPlayer = nil
+								ClearTargetState()
 								ResetHemiState("대기")
 								break
 							end
@@ -358,13 +385,14 @@ t_s(function()
 							if elapsed >= voidDuration then break end
 							if not Ctx.IsPickingUpDrop then
 								pcall(function()
-									if tH and tH.Parent and IsValidEnemy(tPlr, mH) then
+									local anchorHrp = (tPlr and tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")) or tH
+									if anchorHrp and anchorHrp.Parent then
 										local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
 										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
-										local dSP = tH.Position + V_n(hX, hY, hZ)
+										local dSP = anchorHrp.Position + V_n(hX, hY, hZ)
 										mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-										mH.CFrame = C_n(dSP, tH.Position)
-										if cC then cC.CFrame = C_n(dSP, tH.Position) end
+										mH.CFrame = C_n(dSP, anchorHrp.Position)
+										if cC then cC.CFrame = C_n(dSP, anchorHrp.Position) end
 									end
 								end)
 							end
@@ -374,7 +402,7 @@ t_s(function()
 
 					if not IsHemiEnabled(GetSet()) then
 						ResetHemiState("오프")
-					else
+					elseif InMatch() then
 						Ctx.PhaseRemaining = 0
 						Ctx.IsInVoidPhase = false
 						Ctx.PhaseLabel = "대기"
@@ -397,7 +425,7 @@ t_s(function()
 	local cIdx = 1
 	while true do
 		local Set = GetSet()
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if IsScriptUnloaded(Set) then break end
 		if Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
 			if not Ctx.IsPickingUpDrop then
 				pcall(function()
@@ -433,12 +461,15 @@ t_s(function()
 							else
 								cIdx = 1
 							end
+						else
+							cIdx = 1
 						end
 					end
 				end)
 			end
 			t_w(1 / (Set.Teleport.MultiTPSpeed or 5))
 		else
+			cIdx = 1
 			t_w(0.1)
 		end
 	end
