@@ -39,6 +39,26 @@ local function IsUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
 end
 
+local function GetSafeEnvId(plr)
+	if not plr or not plr.GetAttribute then return nil end
+	local ok, val = pcall(function()
+		return plr:GetAttribute("EnvironmentID")
+	end)
+	if not ok or val == nil then return nil end
+	local s = tostring(val)
+	if s == "" then return nil end
+	return s
+end
+
+local function GetSafeTeamId(plr)
+	if not plr or not plr.GetAttribute then return nil end
+	local ok, val = pcall(function()
+		return plr:GetAttribute("TeamID")
+	end)
+	if not ok or type(val) ~= "string" or val == "" then return nil end
+	return val
+end
+
 -- 검증된 원본 팀 판정 로직 유지
 local function IsSameTeam(targetPlayer)
 	if not targetPlayer or not LP then
@@ -48,11 +68,10 @@ local function IsSameTeam(targetPlayer)
 		return true
 	end
 
-	local myTeamId = LP:GetAttribute("TeamID")
-	local theirTeamId = targetPlayer:GetAttribute("TeamID")
+	local myTeamId = GetSafeTeamId(LP)
+	local theirTeamId = GetSafeTeamId(targetPlayer)
 
-	if type(myTeamId) == "string" and type(theirTeamId) == "string"
-		and myTeamId ~= "" and theirTeamId ~= "" then
+	if myTeamId and theirTeamId then
 		return myTeamId == theirTeamId
 	end
 
@@ -174,87 +193,62 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasTeamOrMatchIdentity(plr)
-	if not plr then return false end
-	local teamId = plr:GetAttribute("TeamID")
-	if type(teamId) == "string" and teamId ~= "" then
+local function IsPlayerInLobbyState(plr)
+	if not plr then return true end
+	if plr:GetAttribute("InLobby") == true or plr:GetAttribute("InMatch") == false then
 		return true
 	end
-	if plr.Team ~= nil then
+
+	local char = plr.Character
+	if not char or not char:FindFirstChild("HumanoidRootPart") then
 		return true
-	end
-	if plr:GetAttribute("InMatch") == true then
-		return true
-	end
-	local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
-	if matchId ~= nil and tostring(matchId) ~= "" then
-		return true
-	end
-	return false
-end
-
-local function HasAnyLobbyAttribute(inst)
-	if not inst or not inst.GetAttributes then return false end
-	local ok, attrs = pcall(function() return inst:GetAttributes() end)
-	if not ok or type(attrs) ~= "table" then return false end
-	for k, v in pairs(attrs) do
-		local lk = s_l(tostring(k))
-		if lk == "inlobby" and v == true then
-			return true
-		end
-		if lk == "inmatch" and v == false then
-			return true
-		end
-		if type(v) == "string" and HasLobbyKeyword(v) then
-			return true
-		end
-		if HasLobbyKeyword(lk) and (v == true or (type(v) == "string" and v ~= "")) then
-			return true
-		end
-	end
-	return false
-end
-
--- 좌표 없이 상태/팀/게임 참여 여부로 위치/상태 판별
-local function GetEntityLocation(plrOrLp)
-	local targetPlr = plrOrLp or LP
-	if not targetPlr then
-		return "lobby", "대상 없음"
-	end
-
-	local char = targetPlr.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-	if targetPlr:GetAttribute("InLobby") == true or targetPlr:GetAttribute("InMatch") == false then
-		return "lobby", "로비 속성(InLobby/InMatch)"
-	end
-
-	if HasAnyLobbyAttribute(targetPlr) or HasAnyLobbyAttribute(char) then
-		return "lobby", "로비 상태 속성"
-	end
-
-	if not char or not hrp then
-		return "lobby", "캐릭터/HRP 없음"
 	end
 
 	if HasLobbyKeyword(char:GetAttribute("State"))
 		or HasLobbyKeyword(char:GetAttribute("Zone"))
 		or HasLobbyKeyword(char:GetAttribute("Area"))
 		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-		return "lobby", "로비 구역/폴더"
+		return true
 	end
 
-	-- 내가 팀/매치 소속이 없는데 대상만 팀/매치 소속이 있는 경우(다른 게임/매치 인원)
-	local lpInGame = HasTeamOrMatchIdentity(LP)
-	local targetInGame = HasTeamOrMatchIdentity(targetPlr)
-	if not lpInGame and not targetInGame then
-		return "lobby", "로비/비매치 상태"
-	end
-	if lpInGame and not targetInGame then
-		return "lobby", "같은 게임/매치 아님"
+	local envId = GetSafeEnvId(plr)
+	local teamId = GetSafeTeamId(plr)
+	if envId == nil and teamId == nil and plr.Team == nil then
+		return true
 	end
 
-	return "match", "매치/게임 참여 중"
+	return false
+end
+
+-- EnvironmentID와 로비/매치 상태 기반으로 동일 게임/로비 여부 판별
+local function GetEntityLocation(plrOrLp)
+	local targetPlr = plrOrLp or LP
+	if not targetPlr then
+		return "lobby", "대상 없음"
+	end
+
+	if targetPlr == LP then
+		if IsPlayerInLobbyState(LP) then
+			return "lobby", "로비/대기 상태"
+		end
+		return "match", "매치/게임 참여 중"
+	end
+
+	if IsPlayerInLobbyState(LP) then
+		return "lobby", "내 위치가 로비"
+	end
+
+	if IsPlayerInLobbyState(targetPlr) then
+		return "lobby", "대상 로비/대기 상태"
+	end
+
+	local myEnv = GetSafeEnvId(LP)
+	local theirEnv = GetSafeEnvId(targetPlr)
+	if myEnv ~= theirEnv then
+		return "lobby", "다른 EnvironmentID"
+	end
+
+	return "match", "동일 구역/매치"
 end
 
 Ctx.GetEntityLocation = GetEntityLocation
@@ -264,25 +258,28 @@ Ctx.IsPlayerInLobby = function(plr)
 end
 
 local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
-	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
-		return COLOR_LOBBY
-	end
-	local isEnemy = IsEnemy(targetPlayer)
-	local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
-	local isTarget = isEnemy and not isWL
-	if isInfoLabel then
-		return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
-	end
-	return isTarget and COLOR_ENEMY or COLOR_ALLY
+	local ok, col = pcall(function()
+		if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
+			return COLOR_LOBBY
+		end
+		local isEnemy = IsEnemy(targetPlayer)
+		local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
+		local isTarget = isEnemy and not isWL
+		if isInfoLabel then
+			return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
+		end
+		return isTarget and COLOR_ENEMY or COLOR_ALLY
+	end)
+	return ok and col or COLOR_LOBBY
 end
 
 local function IsInMatchContext()
 	if IsUnloaded() then
 		return false
 	end
-	local loc, reason = GetEntityLocation(LP)
-	if loc == "lobby" then
-		SetBottomStatus(string.format("[위치: 로비] %s -> 작동 보류", reason), Color3.fromRGB(255, 195, 90))
+	local ok, loc, reason = pcall(GetEntityLocation, LP)
+	if not ok or loc ~= "match" then
+		pcall(SetBottomStatus, string.format("[위치: 로비/비매치] %s -> 작동 보류", tostring(reason or "상태확인")), Color3.fromRGB(255, 195, 90))
 		return false
 	end
 	return true
@@ -301,9 +298,9 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		return false
 	end
 
-	local tLoc, tReason = GetEntityLocation(targetPlayer)
-	if tLoc == "lobby" then
-		SetBottomStatus(string.format("[로비/비매치 제외] %s (%s)", targetPlayer.Name, tReason), Color3.fromRGB(255, 175, 90))
+	local okLoc, tLoc, tReason = pcall(GetEntityLocation, targetPlayer)
+	if not okLoc or tLoc ~= "match" then
+		pcall(SetBottomStatus, string.format("[로비/비매치 제외] %s (%s)", targetPlayer.Name, tostring(tReason)), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -318,14 +315,6 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		end
 	end
 
-	if HasLobbyKeyword(targetPlayer:GetAttribute("State"))
-		or HasLobbyKeyword(targetPlayer:GetAttribute("Status"))
-		or HasLobbyKeyword(targetPlayer:GetAttribute("Zone"))
-		or HasLobbyKeyword(targetPlayer:GetAttribute("Area")) then
-		SetBottomStatus(string.format("[로비 제외] %s (플레이어 로비 속성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
-		return false
-	end
-
 	local char = targetPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -334,7 +323,7 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 	end
 
 	if char:FindFirstChildOfClass("ForceField") then
-		SetBottomStatus(string.format("[무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
+		pcall(SetBottomStatus, string.format("[무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -386,7 +375,7 @@ local function ShouldDropTarget(targetPlayer, myHrp, timeoutSec)
 	if (now - targetTrack.lastHitClock) >= limit then
 		local droppedName = targetPlayer.Name
 		ResetTargetTrack()
-		SetBottomStatus(string.format("[교착 해제] %s 체력 변화 없음 (%.1fs) -> 다음 대상 전환", droppedName, limit), Color3.fromRGB(255, 120, 120))
+		pcall(SetBottomStatus, string.format("[교착 해제] %s 체력 변화 없음 (%.1fs) -> 다음 대상 전환", droppedName, limit), Color3.fromRGB(255, 120, 120))
 		return true
 	end
 
