@@ -59,7 +59,6 @@ local function GetSafeTeamId(plr)
 	return val
 end
 
--- 검증된 원본 팀 판정 로직 유지
 local function IsSameTeam(targetPlayer)
 	if not targetPlayer or not LP then
 		return false
@@ -191,6 +190,25 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
+local function HasActiveMatchSign(plr)
+	if not plr then return false end
+	if GetSafeTeamId(plr) ~= nil or plr.Team ~= nil then
+		return true
+	end
+	if plr:GetAttribute("InMatch") == true then
+		return true
+	end
+	if plr.GetAttribute then
+		local ok, val = pcall(function()
+			return plr:GetAttribute("SpectatingDuelObjectID")
+		end)
+		if ok and val ~= nil and tostring(val) ~= "" then
+			return true
+		end
+	end
+	return false
+end
+
 local function IsPlayerInLobbyState(plr)
 	if not plr then return true end
 	if plr:GetAttribute("InLobby") == true or plr:GetAttribute("InMatch") == false then
@@ -209,10 +227,14 @@ local function IsPlayerInLobbyState(plr)
 		return true
 	end
 
+	-- 팀/매치/관전 신호가 전혀 없고 EnvironmentID도 비어 있으면 로비 대기 상태로 간주
+	if not HasActiveMatchSign(plr) and GetSafeEnvId(plr) == nil then
+		return true
+	end
+
 	return false
 end
 
--- 명시적 로비 상태와 양쪽 EnvironmentID가 다를 때만 분리
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
 	if not targetPlr then
