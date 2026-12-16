@@ -11,8 +11,10 @@ local s_l = string.lower
 local t_i = table.insert
 local t_w, t_s, t_d = task.wait, task.spawn, task.delay
 
-local Set = Ctx.Set
-local Conns = Ctx.Conns
+local Set = Ctx.Set or {}
+Ctx.Set = Set
+local Conns = Ctx.Conns or {}
+Ctx.Conns = Conns
 
 local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
@@ -26,21 +28,25 @@ end
 local function HasMatchHud()
 	local pg = LP:FindFirstChild("PlayerGui")
 	if not pg then return false end
+
+	local hasRank1 = false
+	local hasTimer = false
+
 	for _, gui in ipairs(pg:GetChildren()) do
 		if gui:IsA("ScreenGui") and gui.Enabled then
-			local n = s_l(gui.Name)
-			if string.find(n, "match", 1, true)
-				or string.find(n, "score", 1, true)
-				or string.find(n, "hud", 1, true)
-				or string.find(n, "duel", 1, true)
-				or string.find(n, "round", 1, true) then
+			local guiName = s_l(gui.Name)
+			if guiName ~= "jh_bottomstatusgui" and guiName ~= "jh_targetsourcefinder" then
 				for _, d in ipairs(gui:GetDescendants()) do
 					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-						local txt = s_l(tostring(d.Text or ""))
-						if string.find(txt, "#1", 1, true)
-							or string.find(txt, "vs", 1, true)
-							or string.find(txt, "round", 1, true)
-							or string.match(txt, "%d+:%d+") then
+						local raw = tostring(d.Text or "")
+						local low = s_l(raw)
+						if raw == "#1" or string.find(raw, "#1", 1, true) then
+							hasRank1 = true
+						end
+						if string.match(raw, "%d+:%d+") or string.find(low, "vs", 1, true) or string.find(low, "round", 1, true) then
+							hasTimer = true
+						end
+						if hasRank1 and hasTimer then
 							return true
 						end
 					end
@@ -48,7 +54,8 @@ local function HasMatchHud()
 			end
 		end
 	end
-	return false
+
+	return hasRank1 or hasTimer
 end
 
 local function Notify(msg, color)
@@ -84,13 +91,20 @@ local function IsEnemy(p)
 end
 
 local function IiM()
-	if LP:GetAttribute("InMatch") == false or LP:GetAttribute("InLobby") == true then
-		Notify("[로비/비매치] 로비 속성 감지 -> 매치 아님", Color3.fromRGB(255, 195, 90))
+	if Ctx.IsInMatchContext then
+		local ok, res = pcall(Ctx.IsInMatchContext)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+
+	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
+		Notify("[로비/비매치] 로비 속성 감지됨", Color3.fromRGB(255, 195, 90))
 		return false
 	end
 
 	local char = LP.Character
-	if char and (HasLobbyKeyword(char:GetAttribute("State")) or HasLobbyKeyword(char:GetAttribute("Zone")) or HasLobbyKeyword(char.Parent and char.Parent.Name)) then
+	if char and (HasLobbyKeyword(char.Parent and char.Parent.Name) or HasLobbyKeyword(char:GetAttribute("Zone"))) then
 		Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
 		return false
 	end
@@ -103,8 +117,7 @@ local function IiM()
 		return true
 	end
 
-	Notify("[로비/비매치] 매치 HUD 미감지 -> 로비/대기 상태로 판별", Color3.fromRGB(255, 195, 90))
-	return false
+	return true
 end
 
 local function IvE(p)
@@ -116,8 +129,8 @@ local function IvE(p)
 
 	if Ctx.IsValidCombatTarget then
 		local ok, valid = pcall(Ctx.IsValidCombatTarget, p, myHrp)
-		if ok then
-			return valid == true
+		if ok and type(valid) == "boolean" then
+			return valid
 		end
 	end
 
@@ -141,7 +154,7 @@ local function IvE(p)
 end
 
 local function FWSP()
-	if not Set or not Set.Combat or not Set.Combat.AutoPickWeapons or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or not Set.Combat or not Set.Combat.AutoPickWeapons or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local re = r and r:FindFirstChild("Replication")
@@ -159,7 +172,7 @@ local function FWSP()
 end
 
 local function FMP()
-	if not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local m = r and r:FindFirstChild("Matchmaking")
@@ -186,7 +199,7 @@ Ctx.JoinMatch = FMP
 -- 오토 리스폰 (사망 시 스페이스바 연타)
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.AutoRespawn then
 			pcall(function()
 				local c = LP.Character
@@ -205,7 +218,7 @@ end)
 -- 지정 무기 슬롯 키 반복 연사
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.AutoWeaponSwitch and IiM() then
 			pcall(function()
 				local slotIdx = tonumber(Set.Movement.WeaponSlotIndex) or 1
@@ -226,7 +239,7 @@ end)
 -- 캐릭터 몸체 자동 회전
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 		if Set.Movement and Set.Movement.BodySpin and IiM() then
 			pcall(function()
 				local c = LP.Character
@@ -250,7 +263,7 @@ local function StartAutoFire()
 	isFiringLoopActive = true
 	t_s(function()
 		while isMouseDown do
-			if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+			if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
 			if IiM() then
 				pcall(function()
 					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
@@ -278,7 +291,7 @@ t_i(Conns, UserInputService.InputEnded:Connect(function(input)
 end))
 
 t_i(Conns, LP.CharacterAdded:Connect(function()
-	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
 	end
