@@ -25,12 +25,6 @@ local s_l = string.lower
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
--- 진단으로 확인된 실제 로비 구역 좌표 기준
-local LOBBY_CENTER = V_n(112.9, -679.2, 1200.6)
-local LOBBY_RADIUS = 250
-local cachedLobbyCenter = LOBBY_CENTER
-local lastLobbyAnchorUpdate = 0
-
 local COLOR_LOBBY = Color3.fromRGB(12, 12, 14)
 local COLOR_ENEMY = Color3.fromRGB(255, 45, 45)
 local COLOR_ALLY = Color3.fromRGB(45, 140, 255)
@@ -180,32 +174,48 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function GetLobbyAnchor()
-	local now = os.clock()
-	if (now - lastLobbyAnchorUpdate) < 5 then
-		return cachedLobbyCenter, LOBBY_RADIUS
+local function HasTeamOrMatchIdentity(plr)
+	if not plr then return false end
+	local teamId = plr:GetAttribute("TeamID")
+	if type(teamId) == "string" and teamId ~= "" then
+		return true
 	end
-	lastLobbyAnchorUpdate = now
-
-	local lobbyFolder = Workspace:FindFirstChild("Lobby")
-	if lobbyFolder then
-		local sumPos, cnt = V_z, 0
-		for _, d in ipairs(lobbyFolder:GetDescendants()) do
-			if d:IsA("BasePart") then
-				sumPos = sumPos + d.Position
-				cnt = cnt + 1
-				if cnt >= 60 then break end
-			end
-		end
-		if cnt > 0 then
-			cachedLobbyCenter = sumPos / cnt
-			return cachedLobbyCenter, LOBBY_RADIUS
-		end
+	if plr.Team ~= nil then
+		return true
 	end
-
-	return cachedLobbyCenter, LOBBY_RADIUS
+	if plr:GetAttribute("InMatch") == true then
+		return true
+	end
+	local matchId = plr:GetAttribute("MatchId") or plr:GetAttribute("MatchID") or plr:GetAttribute("RoundId")
+	if matchId ~= nil and tostring(matchId) ~= "" then
+		return true
+	end
+	return false
 end
 
+local function HasAnyLobbyAttribute(inst)
+	if not inst or not inst.GetAttributes then return false end
+	local ok, attrs = pcall(function() return inst:GetAttributes() end)
+	if not ok or type(attrs) ~= "table" then return false end
+	for k, v in pairs(attrs) do
+		local lk = s_l(tostring(k))
+		if lk == "inlobby" and v == true then
+			return true
+		end
+		if lk == "inmatch" and v == false then
+			return true
+		end
+		if type(v) == "string" and HasLobbyKeyword(v) then
+			return true
+		end
+		if HasLobbyKeyword(lk) and (v == true or (type(v) == "string" and v ~= "")) then
+			return true
+		end
+	end
+	return false
+end
+
+-- 좌표 없이 상태/팀/게임 참여 여부로 위치/상태 판별
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
 	if not targetPlr then
@@ -216,7 +226,11 @@ local function GetEntityLocation(plrOrLp)
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
 	if targetPlr:GetAttribute("InLobby") == true or targetPlr:GetAttribute("InMatch") == false then
-		return "lobby", "속성(InLobby/InMatch)"
+		return "lobby", "로비 속성(InLobby/InMatch)"
+	end
+
+	if HasAnyLobbyAttribute(targetPlr) or HasAnyLobbyAttribute(char) then
+		return "lobby", "로비 상태 속성"
 	end
 
 	if not char or not hrp then
@@ -225,17 +239,22 @@ local function GetEntityLocation(plrOrLp)
 
 	if HasLobbyKeyword(char:GetAttribute("State"))
 		or HasLobbyKeyword(char:GetAttribute("Zone"))
+		or HasLobbyKeyword(char:GetAttribute("Area"))
 		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-		return "lobby", "캐릭터 구역/폴더"
+		return "lobby", "로비 구역/폴더"
 	end
 
-	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
-	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
-	if distToLobby <= lobbyRadius then
-		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
+	-- 내가 팀/매치 소속이 없는데 대상만 팀/매치 소속이 있는 경우(다른 게임/매치 인원)
+	local lpInGame = HasTeamOrMatchIdentity(LP)
+	local targetInGame = HasTeamOrMatchIdentity(targetPlr)
+	if not lpInGame and not targetInGame then
+		return "lobby", "로비/비매치 상태"
+	end
+	if lpInGame and not targetInGame then
+		return "lobby", "같은 게임/매치 아님"
 	end
 
-	return "match", "매치 좌표/상태"
+	return "match", "매치/게임 참여 중"
 end
 
 Ctx.GetEntityLocation = GetEntityLocation
@@ -245,7 +264,7 @@ Ctx.IsPlayerInLobby = function(plr)
 end
 
 local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
-	if GetEntityLocation(targetPlayer) == "lobby" then
+	if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
 		return COLOR_LOBBY
 	end
 	local isEnemy = IsEnemy(targetPlayer)
@@ -284,7 +303,7 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 
 	local tLoc, tReason = GetEntityLocation(targetPlayer)
 	if tLoc == "lobby" then
-		SetBottomStatus(string.format("[로비 제외] %s (%s)", targetPlayer.Name, tReason), Color3.fromRGB(255, 175, 90))
+		SetBottomStatus(string.format("[로비/비매치 제외] %s (%s)", targetPlayer.Name, tReason), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
