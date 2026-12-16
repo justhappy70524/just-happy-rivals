@@ -24,7 +24,7 @@ Ctx.Conns = Conns
 Ctx.IsAttackingTarget = false
 Ctx.IsInVoidPhase = false
 Ctx.IsPickingUpDrop = false
-Ctx.PhaseLabel = "대기"
+Ctx.PhaseLabel = "오프"
 Ctx.PhaseRemaining = 0
 
 local CurrentTargetPlayer = nil
@@ -65,18 +65,7 @@ end
 local function IsHemiEnabled(Set)
 	local tp = Set and Set.Teleport
 	if not tp then return false end
-	if tp.HemiTPEnabled or tp.AutoHemiTP or tp.HitAndRun or tp.HitAndRunEnabled or tp.HemiTP then
-		return true
-	end
-	for k, v in pairs(tp) do
-		if type(k) == "string" and type(v) == "boolean" and v == true then
-			local kl = s_l(k)
-			if string.find(kl, "hemi", 1, true) or string.find(kl, "hitandrun", 1, true) or string.find(kl, "void", 1, true) then
-				return true
-			end
-		end
-	end
-	return false
+	return tp.HemiTPEnabled == true
 end
 
 local function GetBestTarget()
@@ -125,6 +114,9 @@ local function TT()
 	if Ctx.IsPickingUpDrop then return end
 	local Set = GetSet()
 	if not Set or not Set.Teleport then return end
+	if not Set.Teleport.OrbitTP and not Set.Teleport.AutoEnemyTP and (not Set.Teleport.TargetPlayerName or Set.Teleport.TargetPlayerName == "") then
+		return
+	end
 	local mC = LP.Character
 	if not mC or not mC:FindFirstChild("HumanoidRootPart") then cTP = nil return end
 	local mH = mC.HumanoidRootPart
@@ -172,7 +164,7 @@ t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
 	end
 end))
 
--- 히트앤런(공격 ↔ 허공) 통합 루프
+-- 히트앤런(공격 ↔ 허공) 통합 루프: HemiTPEnabled가 true일 때만 동작
 t_s(function()
 	while true do
 		local Set = GetSet()
@@ -184,8 +176,7 @@ t_s(function()
 			break
 		end
 
-		local hemiOn = IsHemiEnabled(Set)
-		if hemiOn and InMatch() then
+		if IsHemiEnabled(Set) and InMatch() then
 			local mC = LP.Character
 			local mH, h = mC and mC:FindFirstChild("HumanoidRootPart"), mC and mC:FindFirstChildOfClass("Humanoid")
 			if mH and h and h.Health > 0 then
@@ -214,8 +205,7 @@ t_s(function()
 						Ctx.PhaseRemaining = rem
 						if elapsed >= attackDuration then break end
 						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
-						if not IsHemiEnabled(curSet) then break end
+						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then break end
 						if not tPlr or not tPlr.Character or not tPlr.Character:FindFirstChild("HumanoidRootPart") then
 							CurrentTargetPlayer = nil
 							break
@@ -237,7 +227,7 @@ t_s(function()
 								mH.CFrame = lookCFrame
 								if cC then cC.CFrame = lookCFrame end
 
-								if elapsed >= shootDelay then
+								if Set.Teleport.HemiAutoShoot and elapsed >= shootDelay then
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
 									t_w(0.01)
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
@@ -248,7 +238,7 @@ t_s(function()
 					end
 					Ctx.PhaseRemaining = 0
 
-					-- [허공 구간: 공격이 끝난 뒤에만 드롭 TP 허용]
+					-- [허공 구간]
 					Ctx.IsAttackingTarget = false
 					Ctx.IsInVoidPhase = true
 					Ctx.PhaseLabel = "허공"
@@ -263,7 +253,7 @@ t_s(function()
 						Ctx.PhaseRemaining = rem
 						if elapsed >= voidDuration then break end
 						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then break end
 						if not Ctx.IsPickingUpDrop then
 							pcall(function()
 								if tH and tH.Parent then
@@ -300,7 +290,7 @@ t_s(function()
 		else
 			Ctx.IsAttackingTarget = false
 			Ctx.IsInVoidPhase = false
-			Ctx.PhaseLabel = "대기"
+			Ctx.PhaseLabel = "오프"
 			Ctx.PhaseRemaining = 0
 			t_w(0.1)
 		end
