@@ -25,11 +25,21 @@ local s_l = string.lower
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
+local LOBBY_CENTER = V_n(1305.4, -657.0, 1083.3)
+local LOBBY_RADIUS = 450
+local cachedLobbyCenter = LOBBY_CENTER
+local lastLobbyAnchorUpdate = 0
+
 local statusGui, statusLabel
 local lastStatusText = ""
 local lastStatusClock = 0
 
+local function IsUnloaded()
+	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
+end
+
 local function EnsureBottomStatusGui()
+	if IsUnloaded() then return nil end
 	if statusLabel and statusLabel.Parent then
 		return statusLabel
 	end
@@ -92,7 +102,7 @@ local function EnsureBottomStatusGui()
 end
 
 local function SetBottomStatus(msg, color)
-	if Set and Set.Unloaded then return end
+	if IsUnloaded() then return end
 	local text = tostring(msg or "")
 	if text == "" then return end
 
@@ -121,85 +131,63 @@ local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
 	if low == "" then return false end
 	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "hub", 1, true) ~= nil
+		or string.find(low, "waiting", 1, true) ~= nil
+		or string.find(low, "shootingrange", 1, true) ~= nil
 		or string.find(low, "safe", 1, true) ~= nil
 		or string.find(low, "spawn", 1, true) ~= nil
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasMatchHud()
-	local pg = LP:FindFirstChild("PlayerGui")
-	if not pg then return false end
-	for _, gui in ipairs(pg:GetChildren()) do
-		if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "JH_BottomStatusGui" then
-			for _, d in ipairs(gui:GetDescendants()) do
-				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-					local raw = tostring(d.Text or "")
-					local low = s_l(raw)
-					if string.find(raw, "#1", 1, true)
-						or string.find(raw, "#2", 1, true)
-						or string.find(low, "vs", 1, true)
-						or string.find(low, "round", 1, true)
-						or string.find(low, "free for all", 1, true)
-						or string.find(low, "arena", 1, true)
-						or string.find(low, "포인트", 1, true)
-						or string.match(raw, "%d+:%d+") then
-						return true
-					end
-				end
+local function GetLobbyAnchor()
+	local now = os.clock()
+	if (now - lastLobbyAnchorUpdate) < 5 then
+		return cachedLobbyCenter, LOBBY_RADIUS
+	end
+	lastLobbyAnchorUpdate = now
+
+	local lobbyFolder = Workspace:FindFirstChild("Lobby")
+	if lobbyFolder then
+		local sumPos, cnt = V_z, 0
+		for _, d in ipairs(lobbyFolder:GetDescendants()) do
+			if d:IsA("BasePart") then
+				sumPos = sumPos + d.Position
+				cnt = cnt + 1
+				if cnt >= 60 then break end
 			end
+		end
+		if cnt > 0 then
+			cachedLobbyCenter = sumPos / cnt
+			return cachedLobbyCenter, LOBBY_RADIUS
+		end
+	end
+
+	return cachedLobbyCenter, LOBBY_RADIUS
+end
+
+local function HasEmptyOrLobbyEnvId(plr, char)
+	if plr then
+		local pEnv = plr:GetAttribute("EnvironmentID")
+		if pEnv ~= nil and tostring(pEnv) == "" then
+			return true
+		end
+	end
+	if char then
+		local cEnv = char:GetAttribute("EnvironmentID")
+		if cEnv ~= nil and tostring(cEnv) == "" then
+			return true
 		end
 	end
 	return false
 end
 
--- 로비 구역 폴더/오브젝트 좌표 및 로비 플레이어 군집 중심 계산
-local function GetLobbyAnchor()
-	for _, inst in ipairs(Workspace:GetChildren()) do
-		if HasLobbyKeyword(inst.Name) then
-			if inst:IsA("BasePart") then
-				return inst.Position, 95
-			elseif inst:IsA("Model") then
-				local ok, pivot = pcall(function() return inst:GetPivot().Position end)
-				if ok and pivot then
-					return pivot, 95
-				end
-			elseif inst:IsA("Folder") then
-				local sumPos, cnt = V_z, 0
-				for _, d in ipairs(inst:GetDescendants()) do
-					if d:IsA("BasePart") and cnt < 40 then
-						sumPos = sumPos + d.Position
-						cnt = cnt + 1
-					end
-				end
-				if cnt > 0 then
-					return sumPos / cnt, 95
-				end
-			end
-		end
-	end
-
-	-- 명시적 로비 오브젝트가 없을 때 ForceField가 붙은 비전투 인원 위치로 로비 군집 추정
-	local ffSum, ffCnt = V_z, 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP and p.Character then
-			local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-			local ff = p.Character:FindFirstChildOfClass("ForceField")
-			if hrp and ff then
-				ffSum = ffSum + hrp.Position
-				ffCnt = ffCnt + 1
-			end
-		end
-	end
-	if ffCnt >= 2 then
-		return ffSum / ffCnt, 75
-	end
-
-	return nil, 0
-end
-
 -- 현재 플레이어 또는 대상 캐릭터의 위치 상태 판별 ("lobby" | "match")
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
+	if not targetPlr then
+		return "lobby", "대상 없음"
+	end
+
 	local char = targetPlr.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
@@ -207,40 +195,46 @@ local function GetEntityLocation(plrOrLp)
 		return "lobby", "속성(InLobby/InMatch)"
 	end
 
-	if char then
-		if HasLobbyKeyword(char:GetAttribute("State"))
-			or HasLobbyKeyword(char:GetAttribute("Zone"))
-			or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-			return "lobby", "캐릭터 구역/폴더"
-		end
-		if char:FindFirstChildOfClass("ForceField") and not HasMatchHud() then
-			return "lobby", "무적(ForceField) 대기"
-		end
+	if not char or not hrp then
+		return "lobby", "캐릭터/HRP 없음"
 	end
 
-	if hrp then
-		local lobbyCenter, lobbyRadius = GetLobbyAnchor()
-		if lobbyCenter and lobbyRadius > 0 then
-			local distToLobby = (hrp.Position - lobbyCenter).Magnitude
-			if distToLobby <= lobbyRadius and not HasMatchHud() then
-				return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
-			end
-		end
+	if HasLobbyKeyword(char:GetAttribute("State"))
+		or HasLobbyKeyword(char:GetAttribute("Zone"))
+		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+		return "lobby", "캐릭터 구역/폴더"
 	end
 
-	if HasMatchHud() or targetPlr:GetAttribute("InMatch") == true then
-		return "match", "매치 HUD/속성"
+	local lobbyCenter, lobbyRadius = GetLobbyAnchor()
+	local distToLobby = (hrp.Position - lobbyCenter).Magnitude
+	if distToLobby <= lobbyRadius then
+		return "lobby", string.format("로비 중심 %.0f studs 내", distToLobby)
 	end
 
-	return "match", "기본 교전 구역"
+	if char:FindFirstChildOfClass("ForceField") and distToLobby < 1500 then
+		return "lobby", "로비 부근 무적(ForceField)"
+	end
+
+	if HasEmptyOrLobbyEnvId(targetPlr, char) and distToLobby < 1500 then
+		return "lobby", "빈 EnvironmentID"
+	end
+
+	return "match", "매치 좌표/상태"
 end
 
 Ctx.GetEntityLocation = GetEntityLocation
+Ctx.IsPlayerInLobby = function(plr)
+	local loc = GetEntityLocation(plr or LP)
+	return loc == "lobby"
+end
 
 local function IsInMatchContext()
+	if IsUnloaded() then
+		return false
+	end
 	local loc, reason = GetEntityLocation(LP)
 	if loc == "lobby" then
-		SetBottomStatus(string.format("[위치: 로비] %s -> 전투 보류", reason), Color3.fromRGB(255, 195, 90))
+		SetBottomStatus(string.format("[위치: 로비] %s -> 작동 보류", reason), Color3.fromRGB(255, 195, 90))
 		return false
 	end
 	return true
@@ -249,10 +243,12 @@ end
 Ctx.IsInMatchContext = IsInMatchContext
 
 local function IsValidCombatTarget(targetPlayer, myHrp)
+	if IsUnloaded() then
+		return false
+	end
 	if not targetPlayer or targetPlayer == LP then
 		return false
 	end
-
 	if not IsInMatchContext() then
 		return false
 	end
@@ -391,7 +387,7 @@ pcall(function()
 end)
 
 local function cKN(vN)
-	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if IsUnloaded() then return end
 	local kg = Ctx.UI and Ctx.UI.KillGui
 	if not kg or not kg.Parent then return end
 
@@ -436,7 +432,7 @@ local function cKN(vN)
 	st.Parent = f
 
 	t_d(3, function()
-		if _G.JustHappyCurrentToken ~= Ctx.Token then return end
+		if IsUnloaded() then return end
 		local fI = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		local t1 = TweenService:Create(f, fI, { BackgroundTransparency = 1 })
 		local t2 = TweenService:Create(b, fI, { BackgroundTransparency = 1 })
@@ -541,7 +537,7 @@ EnsureBottomStatusGui()
 local fpsC, cRot, pSA = 0, 0, false
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if IsUnloaded() then break end
 		local prF = Ctx.UI and Ctx.UI.ProfileGui and Ctx.UI.ProfileGui:FindFirstChildOfClass("Frame")
 		local prT = Ctx.UI and Ctx.UI.ProfileLabel
 
@@ -641,7 +637,7 @@ end)
 local lTC = nil
 local rSC
 rSC = RunService.RenderStepped:Connect(function()
-	if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then
+	if IsUnloaded() then
 		if rSC then rSC:Disconnect() end
 		for _, line in pairs(Tracers) do pcall(function() line:Destroy() end) end
 		t_c(Tracers)
