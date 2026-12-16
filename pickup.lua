@@ -20,10 +20,7 @@ if GetSet() and GetSet().AutoPickup == nil then
 end
 
 Ctx.DropTargetType = ""
-Ctx.CurHP = 0
-Ctx.MaxHP = 0
-Ctx.CurAmmo = nil
-Ctx.MaxAmmo = nil
+Ctx.PendingHeal = false
 
 pcall(function()
 	local old = CoreGui:FindFirstChild("JH_StatusBottomHUD")
@@ -44,10 +41,10 @@ if not hudGui.Parent then
 end
 
 local hudFrame = Instance.new("Frame")
-hudFrame.Size = UDim2.new(0, 460, 0, 58)
-hudFrame.Position = UDim2.new(0.5, -230, 1, -70)
+hudFrame.Size = UDim2.new(0, 440, 0, 54)
+hudFrame.Position = UDim2.new(0.5, -220, 1, -66)
 hudFrame.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
-hudFrame.BackgroundTransparency = 0.15
+hudFrame.BackgroundTransparency = 0.2
 hudFrame.BorderSizePixel = 0
 hudFrame.Parent = hudGui
 
@@ -56,25 +53,25 @@ hudCorner.CornerRadius = UDim.new(0, 8)
 hudCorner.Parent = hudFrame
 
 local topRow = Instance.new("TextLabel")
-topRow.Size = UDim2.new(1, -16, 0, 24)
+topRow.Size = UDim2.new(1, -16, 0, 22)
 topRow.Position = UDim2.new(0, 8, 0, 4)
 topRow.BackgroundTransparency = 1
 topRow.TextColor3 = Color3.fromRGB(240, 245, 255)
 topRow.Font = Enum.Font.GothamBold
-topRow.TextSize = 13
+topRow.TextSize = 12
 topRow.TextXAlignment = Enum.TextXAlignment.Center
 topRow.Text = "대기 (0.0s) | 대기 중"
 topRow.Parent = hudFrame
 
 local botRow = Instance.new("TextLabel")
-botRow.Size = UDim2.new(1, -16, 0, 24)
-botRow.Position = UDim2.new(0, 8, 0, 28)
+botRow.Size = UDim2.new(1, -16, 0, 22)
+botRow.Position = UDim2.new(0, 8, 0, 26)
 botRow.BackgroundTransparency = 1
 botRow.TextColor3 = Color3.fromRGB(175, 225, 195)
 botRow.Font = Enum.Font.GothamBold
-botRow.TextSize = 12
+botRow.TextSize = 11
 botRow.TextXAlignment = Enum.TextXAlignment.Center
-botRow.Text = "체력: 0 / 0 | 총알: - / -"
+botRow.Text = "체력: 0 / 0 | 힐 대기: 아니오"
 botRow.Parent = hudFrame
 
 local function GetDropFolder()
@@ -94,96 +91,47 @@ local function GetDropPart(inst)
 	return nil
 end
 
-local function NeedsHeal(hum)
-	if not hum then return false end
+local function IsHurt(hum)
+	if not hum or hum.MaxHealth <= 0 then return false end
 	return hum.Health < (hum.MaxHealth - 0.5)
 end
 
-local function CleanText(raw)
-	if type(raw) ~= "string" then return "" end
-	return (string.gsub(raw, "<[^>]->", ""))
-end
-
-local function ReadAmmoCounts()
-	local guiRoot = LP:FindFirstChild("PlayerGui")
-	if not guiRoot then return nil, nil end
-
-	local bestCur, bestMax = nil, nil
-	for _, g in ipairs(guiRoot:GetDescendants()) do
-		if g:IsA("TextLabel") and g.Visible then
-			local txt = CleanText(g.Text)
-			local curAmmo, maxAmmo = string.match(txt, "^%s*(%d+)%s*/%s*(%d+)%s*$")
-			if curAmmo and maxAmmo then
-				local cN, mN = tonumber(curAmmo), tonumber(maxAmmo)
-				if cN and mN and mN >= 5 and cN <= mN then
-					bestCur, bestMax = cN, mN
-					local fName = s_l(g:GetFullName())
-					if string.find(fName, "ammo", 1, true) or string.find(fName, "weapon", 1, true) or string.find(fName, "gun", 1, true) then
-						return cN, mN
-					end
-				end
-			end
-		end
-	end
-	return bestCur, bestMax
-end
-
-local function NeedsAmmo(curAmmo, maxAmmo)
-	if curAmmo == nil or maxAmmo == nil then return false end
-	return curAmmo <= 0
-end
-
-local function CanPickupNow(Set)
+local function CanHealInVoidNow(Set)
 	if Ctx.IsAttackingTarget then
 		return false
 	end
 	if Set and Set.Teleport and (Set.Teleport.HemiTPEnabled or Set.Teleport.AutoHemiTP) then
 		return Ctx.IsInVoidPhase == true
 	end
-	return true
+	return false
 end
 
-local function FindNeededDropPart(maxDist, wantHeal, wantAmmo)
-	if not wantHeal and not wantAmmo then return nil, nil end
-
+local function FindNearestHealDrop()
 	local char = LP.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return nil, nil end
+	if not hrp then return nil end
 
 	local folder = GetDropFolder()
-	if not folder then return nil, nil end
+	if not folder then return nil end
 
-	local bestPart, bestType, bestDist = nil, nil, maxDist or 250
+	local bestPart, bestDist = nil, math.huge
 	for _, child in ipairs(folder:GetChildren()) do
 		local nLow = s_l(child.Name)
-		local isHealth = string.find(nLow, "health", 1, true) or string.find(nLow, "heal", 1, true)
-		local isAmmo = string.find(nLow, "ammo", 1, true)
-
-		local matchedType = nil
-		if wantHeal and isHealth then
-			matchedType = "힐"
-		elseif wantAmmo and isAmmo then
-			matchedType = "총알"
-		end
-
-		if matchedType then
+		if string.find(nLow, "health", 1, true) or string.find(nLow, "heal", 1, true) then
 			local part = GetDropPart(child)
 			if part then
 				local dist = (part.Position - hrp.Position).Magnitude
-				if dist <= bestDist then
+				if dist < bestDist then
 					bestDist = dist
 					bestPart = part
-					bestType = matchedType
 				end
 			end
 		end
 	end
-	return bestPart, bestType
+	return bestPart
 end
 
-Ctx.FindNeededDropPart = FindNeededDropPart
-
--- 하단 HUD 갱신 루프
+-- 하단 HUD 갱신 루프 (가볍게 0.2초 간격)
 t_s(function()
 	while true do
 		local Set = GetSet()
@@ -197,37 +145,32 @@ t_s(function()
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			local curHP = hum and math.floor(hum.Health + 0.5) or 0
 			local maxHP = hum and math.floor(hum.MaxHealth + 0.5) or 0
-			local curAmmo, maxAmmo = ReadAmmoCounts()
-
-			Ctx.CurHP = curHP
-			Ctx.MaxHP = maxHP
-			Ctx.CurAmmo = curAmmo
-			Ctx.MaxAmmo = maxAmmo
+			local hurt = IsHurt(hum)
+			Ctx.PendingHeal = hurt
 
 			local phaseName = Ctx.PhaseLabel or "대기"
 			local rem = tonumber(Ctx.PhaseRemaining) or 0
 			local moveMsg = "대기 중"
-			if Ctx.IsPickingUpDrop and Ctx.DropTargetType and Ctx.DropTargetType ~= "" then
-				moveMsg = Ctx.DropTargetType .. " 먹으러 가는 중"
+
+			if Ctx.IsPickingUpDrop then
+				moveMsg = "힐 먹으러 가는 중"
+			elseif hurt and Ctx.IsInVoidPhase then
+				moveMsg = "허공 구간 (힐 이동 준비)"
+			elseif hurt then
+				moveMsg = "체력 감소 (다음 허공 대기)"
 			elseif Ctx.IsAttackingTarget then
-				moveMsg = "공격 우선 (드롭 잠금)"
-			elseif Ctx.IsInVoidPhase then
-				moveMsg = "허공 구간 (필요 시 드롭 가능)"
+				moveMsg = "공격 중 (힐 잠금)"
 			end
 
 			topRow.Text = string.format("%s (%.1fs)  |  %s", phaseName, rem, moveMsg)
-			if curAmmo ~= nil and maxAmmo ~= nil then
-				botRow.Text = string.format("체력: %d / %d  |  총알: %d / %d", curHP, maxHP, curAmmo, maxAmmo)
-			else
-				botRow.Text = string.format("체력: %d / %d  |  총알: - / -", curHP, maxHP)
-			end
+			botRow.Text = string.format("체력: %d / %d  |  힐 필요: %s", curHP, maxHP, hurt and "예" or "아니오")
 		end)
 
-		t_w(0.05)
+		t_w(0.2)
 	end
 end)
 
--- 드롭 픽업 루프
+-- 체력 닳았을 때 + 허공 구간일 때만 힐 드롭 TP
 t_s(function()
 	while true do
 		local Set = GetSet()
@@ -237,48 +180,48 @@ t_s(function()
 			break
 		end
 
-		if Set.AutoPickup ~= false and CanPickupNow(Set) then
-			pcall(function()
-				local char = LP.Character
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				if char and hrp and hum and hum.Health > 0 then
-					local wantHeal = NeedsHeal(hum)
-					local curAmmo, maxAmmo = ReadAmmoCounts()
-					local wantAmmo = NeedsAmmo(curAmmo, maxAmmo)
+		local hurt = false
+		pcall(function()
+			local char = LP.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if char and hrp and hum and hum.Health > 0 then
+				hurt = IsHurt(hum)
+				Ctx.PendingHeal = hurt
 
-					local targetPart, dropType = FindNeededDropPart(250, wantHeal, wantAmmo)
-					if targetPart and targetPart.Parent and dropType then
+				if hurt and Set.AutoPickup ~= false and CanHealInVoidNow(Set) then
+					local targetPart = FindNearestHealDrop()
+					if targetPart and targetPart.Parent then
 						Ctx.IsPickingUpDrop = true
-						Ctx.DropTargetType = dropType
+						Ctx.DropTargetType = "힐"
+
 						local deadline = os.clock() + 0.22
 						while os.clock() < deadline do
 							local curSet = GetSet()
-							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or curSet.AutoPickup == false then break end
-							if Ctx.IsAttackingTarget then break end
-							if dropType == "힐" and not NeedsHeal(hum) then break end
+							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
+							if Ctx.IsAttackingTarget or not Ctx.IsInVoidPhase then break end
+							if not IsHurt(hum) then break end
 							if not targetPart or not targetPart.Parent then break end
 
 							hrp.AssemblyLinearVelocity = V_z
 							hrp.AssemblyAngularVelocity = V_z
 							char:PivotTo(C_n(targetPart.Position + Vector3.new(0, 1, 0)))
-							t_w(0.02)
+							t_w(0.03)
 						end
-						Ctx.IsPickingUpDrop = false
-						Ctx.DropTargetType = ""
-					else
+
 						Ctx.IsPickingUpDrop = false
 						Ctx.DropTargetType = ""
 					end
-				else
-					Ctx.IsPickingUpDrop = false
-					Ctx.DropTargetType = ""
 				end
-			end)
-		else
+			end
+		end)
+
+		if not hurt then
 			Ctx.IsPickingUpDrop = false
 			Ctx.DropTargetType = ""
+			t_w(0.35)
+		else
+			t_w(0.15)
 		end
-		t_w(0.1)
 	end
 end)
