@@ -19,10 +19,17 @@ local Conns = Ctx.Conns
 
 local lastLobbyNotifyState = nil
 
+local function IsScriptUnloaded()
+	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
+end
+
 local function HasLobbyKeyword(str)
 	local low = s_l(tostring(str or ""))
 	if low == "" then return false end
 	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "hub", 1, true) ~= nil
+		or string.find(low, "waiting", 1, true) ~= nil
+		or string.find(low, "shootingrange", 1, true) ~= nil
 		or string.find(low, "safe", 1, true) ~= nil
 		or string.find(low, "spawn", 1, true) ~= nil
 		or string.find(low, "menu", 1, true) ~= nil
@@ -61,6 +68,21 @@ local function IsEnemy(p)
 end
 
 local function IiM()
+	if IsScriptUnloaded() then
+		return false
+	end
+
+	if Ctx.IsPlayerInLobby then
+		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, LP)
+		if okLobby and inLobby == true then
+			if lastLobbyNotifyState ~= "ctx_lobby" then
+				lastLobbyNotifyState = "ctx_lobby"
+				Notify("[로비/비매치] 로비 상태 감지 -> 전투/이동 보류", Color3.fromRGB(255, 195, 90))
+			end
+			return false
+		end
+	end
+
 	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
 		if lastLobbyNotifyState ~= "attr_lobby" then
 			lastLobbyNotifyState = "attr_lobby"
@@ -83,8 +105,17 @@ local function IiM()
 end
 
 local function IvE(p)
+	if IsScriptUnloaded() then return false end
 	if not p or p == LP then return false end
 	if not IiM() then return false end
+
+	if Ctx.IsPlayerInLobby then
+		local okLobby, targetInLobby = pcall(Ctx.IsPlayerInLobby, p)
+		if okLobby and targetInLobby == true then
+			Notify(string.format("[로비 제외] %s (로비 구역/상태)", p.Name), Color3.fromRGB(255, 175, 90))
+			return false
+		end
+	end
 
 	local myChar = LP.Character
 	local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -116,7 +147,7 @@ local function IvE(p)
 end
 
 local function FWSP()
-	if not Set or not Set.Combat or not Set.Combat.AutoPickWeapons or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
+	if IsScriptUnloaded() or not Set or not Set.Combat or not Set.Combat.AutoPickWeapons then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local re = r and r:FindFirstChild("Replication")
@@ -134,7 +165,7 @@ local function FWSP()
 end
 
 local function FMP()
-	if not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
+	if IsScriptUnloaded() or not Set or not Set.Matchmaking or not Set.Matchmaking.AutoJoin then return end
 	pcall(function()
 		local r = ReplicatedStorage:FindFirstChild("Remotes")
 		local m = r and r:FindFirstChild("Matchmaking")
@@ -161,7 +192,7 @@ Ctx.JoinMatch = FMP
 -- 오토 리스폰 (사망 시 스페이스바 연타)
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if IsScriptUnloaded() then break end
 		if Set.Movement and Set.Movement.AutoRespawn then
 			pcall(function()
 				local c = LP.Character
@@ -180,7 +211,7 @@ end)
 -- 지정 무기 슬롯 키 반복 연사
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if IsScriptUnloaded() then break end
 		if Set.Movement and Set.Movement.AutoWeaponSwitch and IiM() then
 			pcall(function()
 				local slotIdx = tonumber(Set.Movement.WeaponSlotIndex) or 1
@@ -201,7 +232,7 @@ end)
 -- 캐릭터 몸체 자동 회전
 t_s(function()
 	while true do
-		if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+		if IsScriptUnloaded() then break end
 		if Set.Movement and Set.Movement.BodySpin and IiM() then
 			pcall(function()
 				local c = LP.Character
@@ -225,7 +256,7 @@ local function StartAutoFire()
 	isFiringLoopActive = true
 	t_s(function()
 		while isMouseDown do
-			if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then break end
+			if IsScriptUnloaded() then break end
 			if IiM() then
 				pcall(function()
 					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
@@ -253,7 +284,7 @@ t_i(Conns, UserInputService.InputEnded:Connect(function(input)
 end))
 
 t_i(Conns, LP.CharacterAdded:Connect(function()
-	if not Set or Set.Unloaded or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token) then return end
+	if IsScriptUnloaded() then return end
 	lastLobbyNotifyState = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
