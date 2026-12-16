@@ -52,9 +52,31 @@ end
 
 local function InMatch()
 	if Ctx.InMatch then
-		return Ctx.InMatch()
+		local ok, res = pcall(Ctx.InMatch)
+		if ok and res ~= nil then
+			return res
+		end
 	end
-	return true
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return char ~= nil and hum ~= nil and hum.Health > 0
+end
+
+local function IsHemiEnabled(Set)
+	local tp = Set and Set.Teleport
+	if not tp then return false end
+	if tp.HemiTPEnabled or tp.AutoHemiTP or tp.HitAndRun or tp.HitAndRunEnabled or tp.HemiTP then
+		return true
+	end
+	for k, v in pairs(tp) do
+		if type(k) == "string" and type(v) == "boolean" and v == true then
+			local kl = s_l(k)
+			if string.find(kl, "hemi", 1, true) or string.find(kl, "hitandrun", 1, true) or string.find(kl, "void", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 local function GetBestTarget()
@@ -162,7 +184,7 @@ t_s(function()
 			break
 		end
 
-		local hemiOn = Set.Teleport and (Set.Teleport.HemiTPEnabled or Set.Teleport.AutoHemiTP)
+		local hemiOn = IsHemiEnabled(Set)
 		if hemiOn and InMatch() then
 			local mC = LP.Character
 			local mH, h = mC and mC:FindFirstChild("HumanoidRootPart"), mC and mC:FindFirstChildOfClass("Humanoid")
@@ -193,7 +215,7 @@ t_s(function()
 						if elapsed >= attackDuration then break end
 						local curSet = GetSet()
 						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
-						if not (curSet.Teleport and (curSet.Teleport.HemiTPEnabled or curSet.Teleport.AutoHemiTP)) then break end
+						if not IsHemiEnabled(curSet) then break end
 						if not tPlr or not tPlr.Character or not tPlr.Character:FindFirstChild("HumanoidRootPart") then
 							CurrentTargetPlayer = nil
 							break
