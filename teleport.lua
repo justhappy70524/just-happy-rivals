@@ -278,6 +278,7 @@ t_s(function()
 					Ctx.IsAttackingTarget = true
 					Ctx.IsInVoidPhase = false
 					Ctx.PhaseLabel = "공격중"
+					Notify(string.format("[히트앤런:공격중] %s", tPlr.Name), Color3.fromRGB(120, 255, 160))
 
 					local attackStart = o_c()
 					local attackDuration = tonumber(Set.Teleport.HemiAttackTime) or 1.2
@@ -334,6 +335,7 @@ t_s(function()
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
 						Ctx.PhaseLabel = "허공"
+						Notify("[히트앤런:허공] 위치 전환 중", Color3.fromRGB(140, 210, 255))
 
 						local voidStart = o_c()
 						local voidDuration = tonumber(Set.Teleport.HemiVoidTime) or 1.0
