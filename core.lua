@@ -38,6 +38,39 @@ local function IsUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
 end
 
+local function IsSameTeam(targetPlayer)
+	if not targetPlayer or not LP then
+		return false
+	end
+	if targetPlayer == LP then
+		return true
+	end
+
+	local myTeamId = LP:GetAttribute("TeamID")
+	local theirTeamId = targetPlayer:GetAttribute("TeamID")
+
+	if type(myTeamId) == "string" and type(theirTeamId) == "string"
+		and myTeamId ~= "" and theirTeamId ~= "" then
+		return myTeamId == theirTeamId
+	end
+
+	if LP.Team and targetPlayer.Team then
+		return LP.Team == targetPlayer.Team
+	end
+
+	return false
+end
+
+local function IsEnemy(targetPlayer)
+	if not targetPlayer or targetPlayer == LP then
+		return false
+	end
+	return not IsSameTeam(targetPlayer)
+end
+
+Ctx.IsSameTeam = IsSameTeam
+Ctx.IsEnemy = IsEnemy
+
 local function EnsureBottomStatusGui()
 	if IsUnloaded() then return nil end
 	if statusLabel and statusLabel.Parent then
@@ -252,11 +285,8 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		return false
 	end
 
-	if Ctx.IsEnemy then
-		local okEnemy, isEnemy = pcall(Ctx.IsEnemy, targetPlayer)
-		if okEnemy and isEnemy == false then
-			return false
-		end
+	if not IsEnemy(targetPlayer) then
+		return false
 	end
 
 	if Ctx.IsWhitelisted then
@@ -581,7 +611,7 @@ t_s(function()
 							h.Parent = c
 							HlC[p] = h
 						end
-						local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+						local isEnemy = IsEnemy(p)
 						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
 						local isTarget = isEnemy and not isWL
 						local espColor = isTarget and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
@@ -606,7 +636,7 @@ t_s(function()
 							local tl = c:FindFirstChildOfClass("Tool")
 							if tl then cW = tl.Name end
 							l.Text = string.format("[HP: %d/%d]\n[DIST: %d studs]\n[WEAPON: %s]", hp, mHp, dt, cW)
-							local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+							local isEnemy = IsEnemy(p)
 							local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
 							l.TextColor3 = (isEnemy and not isWL) and Color3.fromRGB(255, 85, 85) or Color3.fromRGB(85, 170, 255)
 							l.Visible = true
@@ -665,7 +695,7 @@ rSC = RunService.RenderStepped:Connect(function()
 							line.Transparency = 0.7
 							Tracers[p] = line
 						end
-						local isEnemy = (Ctx.IsEnemy and Ctx.IsEnemy(p)) or true
+						local isEnemy = IsEnemy(p)
 						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
 						line.Color = (isEnemy and not isWL) and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
 						line.From = startPos
