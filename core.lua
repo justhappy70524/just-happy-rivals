@@ -25,126 +25,30 @@ local s_l = string.lower
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
-local statusGui, statusLabel
+-- 기존 JH_BottomStatusGui가 있다면 정리 (겹침 방지)
+pcall(function()
+	local oldCore = CoreGui:FindFirstChild("JH_BottomStatusGui")
+	if oldCore then oldCore:Destroy() end
+	local pg = LP:FindFirstChild("PlayerGui")
+	if pg and pg:FindFirstChild("JH_BottomStatusGui") then
+		pg.JH_BottomStatusGui:Destroy()
+	end
+end)
+
 local lastStatusText = ""
 local lastStatusClock = 0
 
-local function FindExistingBottomLabel()
-	local containers = { CoreGui }
-	local pg = LP:FindFirstChild("PlayerGui")
-	if pg then table.insert(containers, pg) end
-
-	for _, root in ipairs(containers) do
-		for _, d in ipairs(root:GetDescendants()) do
-			if d:IsA("TextLabel") and d.Visible and d.Name ~= "StatusLabel" then
-				local n = s_l(d.Name)
-				if string.find(n, "status", 1, true) or string.find(n, "pickup", 1, true) or string.find(n, "phase", 1, true) then
-					local absPos = d.AbsolutePosition
-					local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080)
-					if absPos.Y > vp.Y * 0.72 then
-						return d
-					end
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function EnsureFallbackStatusGui()
-	if FindExistingBottomLabel() then
-		return nil
-	end
-	if statusLabel and statusLabel.Parent then
-		return statusLabel
-	end
-
-	pcall(function()
-		local oldCore = CoreGui:FindFirstChild("JH_BottomStatusGui")
-		if oldCore then oldCore:Destroy() end
-		local pg = LP:FindFirstChild("PlayerGui")
-		if pg and pg:FindFirstChild("JH_BottomStatusGui") then
-			pg.JH_BottomStatusGui:Destroy()
-		end
-	end)
-
-	local gui = I_n("ScreenGui")
-	gui.Name = "JH_BottomStatusGui"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 999
-	pcall(function() gui.Parent = CoreGui end)
-	if not gui.Parent then
-		local pg = LP:FindFirstChild("PlayerGui")
-		if pg then gui.Parent = pg end
-	end
-
-	-- 기존 하단 바(-18)와 겹치지 않도록 한 줄 위(-58)에 배치
-	local bar = I_n("Frame")
-	bar.Name = "StatusBar"
-	bar.AnchorPoint = Vector2.new(0.5, 1)
-	bar.Position = UDim2.new(0.5, 0, 1, -58)
-	bar.Size = UDim2.new(0, 520, 0, 26)
-	bar.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-	bar.BackgroundTransparency = 0.25
-	bar.BorderSizePixel = 0
-	bar.Parent = gui
-
-	local corner = I_n("UICorner")
-	corner.CornerRadius = UDim.new(0, 7)
-	corner.Parent = bar
-
-	local stroke = I_n("UIStroke")
-	stroke.Color = Color3.fromRGB(70, 85, 110)
-	stroke.Thickness = 1
-	stroke.Transparency = 0.35
-	stroke.Parent = bar
-
-	local lbl = I_n("TextLabel")
-	lbl.Name = "StatusLabel"
-	lbl.Size = UDim2.new(1, -16, 1, 0)
-	lbl.Position = UDim2.new(0, 8, 0, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 11
-	lbl.TextColor3 = Color3.fromRGB(255, 225, 120)
-	lbl.TextXAlignment = Enum.TextXAlignment.Center
-	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl.Text = ""
-	lbl.Parent = bar
-
-	statusGui = gui
-	statusLabel = lbl
-	return statusLabel
-end
-
-local function SetBottomStatus(msg, color)
+local function SetBottomStatus(msg, _color)
 	if Set and Set.Unloaded then return end
 	local text = tostring(msg or "")
 	if text == "" then return end
-
 	local now = os.clock()
-	if text == lastStatusText and (now - lastStatusClock) < 0.8 then
+	if text == lastStatusText and (now - lastStatusClock) < 1.0 then
 		return
 	end
 	lastStatusText = text
 	lastStatusClock = now
 	Ctx.LastStatus = text
-
-	pcall(function()
-		local existing = FindExistingBottomLabel()
-		if existing then
-			if statusGui then
-				statusGui.Enabled = false
-			end
-			return
-		end
-		local lbl = EnsureFallbackStatusGui()
-		if lbl then
-			if statusGui then statusGui.Enabled = true end
-			lbl.Text = text
-			lbl.TextColor3 = color or Color3.fromRGB(255, 225, 120)
-		end
-	end)
 end
 
 Ctx.SetBottomStatus = SetBottomStatus
@@ -159,66 +63,37 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasMatchHud()
-	local pg = LP:FindFirstChild("PlayerGui")
-	if not pg then return false end
-
-	local hasRank1 = false
-	local hasTimer = false
-
-	for _, gui in ipairs(pg:GetChildren()) do
-		if gui:IsA("ScreenGui") and gui.Enabled then
-			local guiName = s_l(gui.Name)
-			if guiName ~= "jh_bottomstatusgui" and guiName ~= "jh_targetsourcefinder" then
-				for _, d in ipairs(gui:GetDescendants()) do
-					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-						local raw = tostring(d.Text or "")
-						local low = s_l(raw)
-						if raw == "#1" or string.find(raw, "#1", 1, true) then
-							hasRank1 = true
-						end
-						if string.match(raw, "%d+:%d+") or string.find(low, "vs", 1, true) or string.find(low, "round", 1, true) then
-							hasTimer = true
-						end
-						if hasRank1 and hasTimer then
-							return true
-						end
-					end
-				end
-			end
-		end
-	end
-
-	return hasRank1 or hasTimer
-end
+-- 0.5초 간격 캐시로 무거운 UI 스캔 방지
+local cachedMatchState = true
+local lastMatchCheckClock = 0
 
 local function IsInMatchContext()
+	local now = os.clock()
+	if (now - lastMatchCheckClock) < 0.5 then
+		return cachedMatchState
+	end
+	lastMatchCheckClock = now
+
 	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
-		SetBottomStatus("[로비/비매치] 로비 속성 감지됨", Color3.fromRGB(255, 195, 90))
+		cachedMatchState = false
 		return false
 	end
 
 	local char = LP.Character
 	if char and (HasLobbyKeyword(char.Parent and char.Parent.Name) or HasLobbyKeyword(char:GetAttribute("Zone"))) then
-		SetBottomStatus("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+		cachedMatchState = false
 		return false
-	end
-
-	if HasMatchHud() then
-		return true
 	end
 
 	if Ctx.InMatch then
 		local ok, res = pcall(Ctx.InMatch)
 		if ok and type(res) == "boolean" then
-			if not res then
-				SetBottomStatus("[로비/비매치] 매치 상태 아님", Color3.fromRGB(255, 195, 90))
-			end
+			cachedMatchState = res
 			return res
 		end
 	end
 
-	-- HUD 판별이 애매한 커스텀 모드/1대1에서도 로비 단서가 없으면 기본 인게임으로 인정
+	cachedMatchState = true
 	return true
 end
 
@@ -251,7 +126,6 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Status"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Zone"))
 		or HasLobbyKeyword(targetPlayer:GetAttribute("Area")) then
-		SetBottomStatus(string.format("[로비 제외] %s (플레이어 로비/구역 속성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -263,20 +137,17 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 	end
 
 	if char:FindFirstChildOfClass("ForceField") then
-		SetBottomStatus(string.format("[로비/무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
 	if HasLobbyKeyword(char:GetAttribute("State"))
 		or HasLobbyKeyword(char:GetAttribute("Zone"))
 		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
-		SetBottomStatus(string.format("[로비 제외] %s (캐릭터 로비/구역 단서)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
 	local localHrp = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if localHrp and (hrp.Position - localHrp.Position).Magnitude > 350 then
-		SetBottomStatus(string.format("[거리 제외] %s (350 studs 초과)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
@@ -326,9 +197,7 @@ local function ShouldDropTarget(targetPlayer, myHrp, timeoutSec)
 	end
 
 	if (now - targetTrack.lastHitClock) >= limit then
-		local droppedName = targetPlayer.Name
 		ResetTargetTrack()
-		SetBottomStatus(string.format("[교착 해제] %s 체력 변화 없음 (%.1fs) -> 다음 대상 전환", droppedName, limit), Color3.fromRGB(255, 120, 120))
 		return true
 	end
 
@@ -463,8 +332,6 @@ local function UnS()
 	t_c(Conns)
 
 	pcall(function()
-		if statusGui then statusGui:Destroy() end
-		statusGui, statusLabel = nil, nil
 		if Ctx.UI then
 			if Ctx.UI.ProfileGui then Ctx.UI.ProfileGui:Destroy() end
 			if Ctx.UI.MainGui then Ctx.UI.MainGui:Destroy() end
