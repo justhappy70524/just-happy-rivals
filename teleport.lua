@@ -20,6 +20,9 @@ local Conns = Ctx.Conns
 Ctx.IsAttackingTarget = false
 Ctx.IsInVoidPhase = false
 Ctx.IsPickingUpDrop = false
+Ctx.PhaseLabel = "대기"
+Ctx.PhaseRemaining = 0
+Ctx.DropTargetType = ""
 
 local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
@@ -136,19 +139,20 @@ Ctx.ImmediateTP = TT
 Ctx.StepTargetTP = TT
 Ctx.GetBestTarget = GetBestTarget
 
--- 9번 키로 현재 고정 타깃 초기화
 t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
 	if not gp and (input.KeyCode == Enum.KeyCode.Nine or input.KeyCode == Enum.KeyCode.KeypadNine) then
 		CurrentTargetPlayer = nil
 	end
 end))
 
--- 히트앤런 + 초고속 회전(Orbit) 통합 루프
+-- 히트앤런 + 허공(공허) 통합 루프
 t_s(function()
 	while true do
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
 			Ctx.IsAttackingTarget = false
 			Ctx.IsInVoidPhase = false
+			Ctx.PhaseLabel = "종료"
+			Ctx.PhaseRemaining = 0
 			break
 		end
 
@@ -168,13 +172,18 @@ t_s(function()
 					-- [공격 구간]
 					Ctx.IsAttackingTarget = true
 					Ctx.IsInVoidPhase = false
+					Ctx.PhaseLabel = "공격중"
 
 					local attackStart = o_c()
-					local attackDuration = Set.Teleport.HemiAttackTime or 3
-					local shootDelay = Set.Teleport.HemiShootDelay or 0.5
+					local attackDuration = Set.Teleport.HemiAttackTime or 1.5
+					local shootDelay = Set.Teleport.HemiShootDelay or 0.15
 					local offsetVal = Set.Teleport.HemiOffsetDist or 0.5
 
-					while o_c() - attackStart < attackDuration do
+					while true do
+						local elapsed = o_c() - attackStart
+						local rem = math.max(0, attackDuration - elapsed)
+						Ctx.PhaseRemaining = rem
+						if elapsed >= attackDuration then break end
 						if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not Set.Teleport.HemiTPEnabled then break end
 						if not tPlr or not tPlr.Character or not tPlr.Character:FindFirstChild("HumanoidRootPart") then
 							CurrentTargetPlayer = nil
@@ -190,14 +199,14 @@ t_s(function()
 							pcall(function()
 								mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
 								local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
-								local oRad, oHgt = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
+								local oRad, oHgt = Set.Teleport.OrbitRadius or 5, Set.Teleport.OrbitHeight or 3
 								local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
 
 								local lookCFrame = C_n(combinedPos, tHd.Position)
 								mH.CFrame = lookCFrame
 								if cC then cC.CFrame = lookCFrame end
 
-								if Set.Teleport.HemiAutoShoot and (o_c() - attackStart) >= shootDelay then
+								if Set.Teleport.HemiAutoShoot and elapsed >= shootDelay then
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
 									t_w(0.01)
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
@@ -206,16 +215,22 @@ t_s(function()
 						end
 						t_w(0.02)
 					end
+					Ctx.PhaseRemaining = 0
 
-					-- [허공 대기 구간: 공격이 끝난 뒤에만 드롭 TP 허용]
+					-- [허공 구간: 공격이 끝난 뒤에만 드롭 TP 허용]
 					Ctx.IsAttackingTarget = false
 					Ctx.IsInVoidPhase = true
+					Ctx.PhaseLabel = "허공"
 
 					local voidStart = o_c()
-					local voidDuration = Set.Teleport.HemiVoidTime or 2
+					local voidDuration = Set.Teleport.HemiVoidTime or 1.2
 					local voidSpeed = Set.Teleport.VoidSpinSpeed or 7
 
-					while o_c() - voidStart < voidDuration do
+					while true do
+						local elapsed = o_c() - voidStart
+						local rem = math.max(0, voidDuration - elapsed)
+						Ctx.PhaseRemaining = rem
+						if elapsed >= voidDuration then break end
 						if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not Set.Teleport.HemiTPEnabled then break end
 						if not Ctx.IsPickingUpDrop then
 							pcall(function()
@@ -232,21 +247,29 @@ t_s(function()
 						t_w(1 / (voidSpeed * 10))
 					end
 
+					Ctx.PhaseRemaining = 0
 					Ctx.IsInVoidPhase = false
+					Ctx.PhaseLabel = "대기"
 				else
 					Ctx.IsAttackingTarget = false
 					Ctx.IsInVoidPhase = false
+					Ctx.PhaseLabel = "타깃 대기"
+					Ctx.PhaseRemaining = 0
 					CurrentTargetPlayer = nil
 					t_w(0.1)
 				end
 			else
 				Ctx.IsAttackingTarget = false
 				Ctx.IsInVoidPhase = false
+				Ctx.PhaseLabel = "대기"
+				Ctx.PhaseRemaining = 0
 				t_w(0.2)
 			end
 		else
 			Ctx.IsAttackingTarget = false
 			Ctx.IsInVoidPhase = false
+			Ctx.PhaseLabel = "오프"
+			Ctx.PhaseRemaining = 0
 			t_w(0.1)
 		end
 	end
