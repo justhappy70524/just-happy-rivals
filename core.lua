@@ -29,16 +29,59 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
+local function HasMatchHud()
+	local pg = LP:FindFirstChild("PlayerGui")
+	if not pg then return false end
+	for _, gui in ipairs(pg:GetChildren()) do
+		if gui:IsA("ScreenGui") and gui.Enabled then
+			local n = s_l(gui.Name)
+			if string.find(n, "match", 1, true)
+				or string.find(n, "score", 1, true)
+				or string.find(n, "hud", 1, true)
+				or string.find(n, "duel", 1, true)
+				or string.find(n, "round", 1, true) then
+				for _, d in ipairs(gui:GetDescendants()) do
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+						local txt = s_l(tostring(d.Text or ""))
+						if string.find(txt, "#1", 1, true)
+							or string.find(txt, "vs", 1, true)
+							or string.find(txt, "round", 1, true)
+							or string.match(txt, "%d+:%d+") then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function IsInMatchContext()
+	if Ctx.InMatch then
+		local ok, res = pcall(Ctx.InMatch)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+	if HasMatchHud() then
+		return true
+	end
+	if LP:GetAttribute("InMatch") == false or LP:GetAttribute("InLobby") == true then
+		return false
+	end
+	return true
+end
+
+Ctx.IsInMatchContext = IsInMatchContext
+
 local function IsValidCombatTarget(targetPlayer, myHrp)
 	if not targetPlayer or targetPlayer == LP then
 		return false
 	end
 
-	if Ctx.InMatch then
-		local okMatch, inMatch = pcall(Ctx.InMatch)
-		if okMatch and inMatch == false then
-			return false
-		end
+	if not IsInMatchContext() then
+		return false
 	end
 
 	if Ctx.IsEnemy then
@@ -79,7 +122,8 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 		return false
 	end
 
-	if myHrp and (hrp.Position - myHrp.Position).Magnitude > 450 then
+	local localHrp = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
+	if localHrp and (hrp.Position - localHrp.Position).Magnitude > 350 then
 		return false
 	end
 
@@ -87,6 +131,57 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 end
 
 Ctx.IsValidCombatTarget = IsValidCombatTarget
+
+local targetTrack = {
+	player = nil,
+	lastHp = nil,
+	lastHitClock = 0,
+}
+
+local function ResetTargetTrack()
+	targetTrack.player = nil
+	targetTrack.lastHp = nil
+	targetTrack.lastHitClock = 0
+end
+
+local function ShouldDropTarget(targetPlayer, myHrp, timeoutSec)
+	local limit = timeoutSec or 2.5
+	if not IsValidCombatTarget(targetPlayer, myHrp) then
+		ResetTargetTrack()
+		return true
+	end
+
+	local char = targetPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		ResetTargetTrack()
+		return true
+	end
+
+	local now = os.clock()
+	if targetTrack.player ~= targetPlayer then
+		targetTrack.player = targetPlayer
+		targetTrack.lastHp = hum.Health
+		targetTrack.lastHitClock = now
+		return false
+	end
+
+	if hum.Health < (targetTrack.lastHp or hum.Health) - 0.5 then
+		targetTrack.lastHp = hum.Health
+		targetTrack.lastHitClock = now
+		return false
+	end
+
+	if (now - targetTrack.lastHitClock) >= limit then
+		ResetTargetTrack()
+		return true
+	end
+
+	return false
+end
+
+Ctx.ShouldDropTarget = ShouldDropTarget
+Ctx.ResetTargetTrack = ResetTargetTrack
 
 local HlC, IfC, Tracers = {}, {}, {}
 local ThemeColors = {
@@ -200,6 +295,7 @@ local function cIG(c)
 end
 
 local function UnS()
+	ResetTargetTrack()
 	if Set then Set.Unloaded = true end
 	if _G.JustHappyCurrentToken == Ctx.Token then
 		_G.JustHappyCurrentToken = nil
@@ -421,7 +517,7 @@ rSC = RunService.RenderStepped:Connect(function()
 	end
 
 	if Set.Teleport and (Set.Teleport.LoopTPTo or Set.Teleport.AutoEnemyTP) then
-		if not Set.Teleport.HemiTPEnabled and not Set.Teleport.MultiTPEnabled and (not Ctx.InMatch or Ctx.InMatch()) and Ctx.StepTargetTP then
+		if not Set.Teleport.HemiTPEnabled and not Set.Teleport.MultiTPEnabled and IsInMatchContext() and Ctx.StepTargetTP then
 			pcall(Ctx.StepTargetTP)
 		end
 	end
