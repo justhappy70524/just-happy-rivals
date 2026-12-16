@@ -51,9 +51,8 @@ local function EnsureBottomStatusGui()
 	if not gui.Parent then
 		local pg = LP:FindFirstChild("PlayerGui")
 		if pg then gui.Parent = pg end
-		end
+	end
 
-	-- 기존 중앙 하단 UI와 겹치지 않도록 우측 하단 쪽에 배치
 	local bar = I_n("Frame")
 	bar.Name = "StatusBar"
 	bar.AnchorPoint = Vector2.new(1, 1)
@@ -84,7 +83,7 @@ local function EnsureBottomStatusGui()
 	lbl.TextColor3 = Color3.fromRGB(255, 225, 120)
 	lbl.TextXAlignment = Enum.TextXAlignment.Right
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl.Text = "[상태] 대기 중"
+	lbl.Text = "[상태] 준비 완료"
 	lbl.Parent = bar
 
 	statusGui = gui
@@ -140,6 +139,9 @@ local function HasMatchHud()
 						or string.find(raw, "#2", 1, true)
 						or string.find(low, "vs", 1, true)
 						or string.find(low, "round", 1, true)
+						or string.find(low, "free for all", 1, true)
+						or string.find(low, "arena", 1, true)
+						or string.find(low, "포인트", 1, true)
 						or string.match(raw, "%d+:%d+") then
 						return true
 					end
@@ -152,7 +154,7 @@ end
 
 local function IsInMatchContext()
 	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
-		SetBottomStatus("[로비/비매치] 로비 상태라 공격을 보류함", Color3.fromRGB(255, 195, 90))
+		SetBottomStatus("[로비/비매치] 로비 속성 감지 -> 전투 보류", Color3.fromRGB(255, 195, 90))
 		return false
 	end
 
@@ -164,16 +166,6 @@ local function IsInMatchContext()
 
 	if HasMatchHud() or LP:GetAttribute("InMatch") == true then
 		return true
-	end
-
-	if Ctx.InMatch then
-		local ok, res = pcall(Ctx.InMatch)
-		if ok and type(res) == "boolean" then
-			if not res then
-				SetBottomStatus("[로비/비매치] 매치 상태가 아니라 공격을 보류함", Color3.fromRGB(255, 195, 90))
-			end
-			return res
-		end
 	end
 
 	return true
@@ -220,7 +212,7 @@ local function IsValidCombatTarget(targetPlayer, myHrp)
 	end
 
 	if char:FindFirstChildOfClass("ForceField") then
-		SetBottomStatus(string.format("[로비/무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
+		SetBottomStatus(string.format("[무적 제외] %s (ForceField 활성)", targetPlayer.Name), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 
