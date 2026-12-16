@@ -30,6 +30,12 @@ local LOBBY_RADIUS = 450
 local cachedLobbyCenter = LOBBY_CENTER
 local lastLobbyAnchorUpdate = 0
 
+local COLOR_LOBBY = Color3.fromRGB(12, 12, 14)
+local COLOR_ENEMY = Color3.fromRGB(255, 45, 45)
+local COLOR_ALLY = Color3.fromRGB(45, 140, 255)
+local COLOR_INFO_ENEMY = Color3.fromRGB(255, 85, 85)
+local COLOR_INFO_ALLY = Color3.fromRGB(85, 170, 255)
+
 local statusGui, statusLabel
 local lastStatusText = ""
 local lastStatusClock = 0
@@ -197,6 +203,19 @@ local function IsEnemy(targetPlayer)
 		return false
 	end
 	return not IsSameTeam(targetPlayer)
+end
+
+local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
+	if GetEntityLocation(targetPlayer) == "lobby" then
+		return COLOR_LOBBY
+	end
+	local isEnemy = IsEnemy(targetPlayer)
+	local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
+	local isTarget = isEnemy and not isWL
+	if isInfoLabel then
+		return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
+	end
+	return isTarget and COLOR_ENEMY or COLOR_ALLY
 end
 
 Ctx.IsSameTeam = IsSameTeam
@@ -648,10 +667,7 @@ t_s(function()
 							h.Parent = c
 							HlC[p] = h
 						end
-						local isEnemy = IsEnemy(p)
-						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
-						local isTarget = isEnemy and not isWL
-						local espColor = isTarget and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
+						local espColor = GetPlayerVisualColor(p, false)
 						h.FillColor = espColor
 						h.OutlineColor = espColor
 						h.Enabled = true
@@ -673,9 +689,7 @@ t_s(function()
 							local tl = c:FindFirstChildOfClass("Tool")
 							if tl then cW = tl.Name end
 							l.Text = string.format("[HP: %d/%d]\n[DIST: %d studs]\n[WEAPON: %s]", hp, mHp, dt, cW)
-							local isEnemy = IsEnemy(p)
-							local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
-							l.TextColor3 = (isEnemy and not isWL) and Color3.fromRGB(255, 85, 85) or Color3.fromRGB(85, 170, 255)
+							l.TextColor3 = GetPlayerVisualColor(p, true)
 							l.Visible = true
 						end
 					else
@@ -732,9 +746,7 @@ rSC = RunService.RenderStepped:Connect(function()
 							line.Transparency = 0.7
 							Tracers[p] = line
 						end
-						local isEnemy = IsEnemy(p)
-						local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(p)) or false
-						line.Color = (isEnemy and not isWL) and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(45, 140, 255)
+						line.Color = GetPlayerVisualColor(p, false)
 						line.From = startPos
 						line.To = Vector2.new(screenPos.X, screenPos.Y)
 						line.Visible = true
