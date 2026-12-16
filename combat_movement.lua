@@ -14,6 +14,49 @@ local t_w, t_s, t_d = task.wait, task.spawn, task.delay
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
+local function HasLobbyKeyword(str)
+	local low = s_l(tostring(str or ""))
+	if low == "" then return false end
+	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "safe", 1, true) ~= nil
+		or string.find(low, "spawn", 1, true) ~= nil
+		or string.find(low, "menu", 1, true) ~= nil
+end
+
+local function HasMatchHud()
+	local pg = LP:FindFirstChild("PlayerGui")
+	if not pg then return false end
+	for _, gui in ipairs(pg:GetChildren()) do
+		if gui:IsA("ScreenGui") and gui.Enabled then
+			local n = s_l(gui.Name)
+			if string.find(n, "match", 1, true)
+				or string.find(n, "score", 1, true)
+				or string.find(n, "hud", 1, true)
+				or string.find(n, "duel", 1, true)
+				or string.find(n, "round", 1, true) then
+				for _, d in ipairs(gui:GetDescendants()) do
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+						local txt = s_l(tostring(d.Text or ""))
+						if string.find(txt, "#1", 1, true)
+							or string.find(txt, "vs", 1, true)
+							or string.find(txt, "round", 1, true)
+							or string.match(txt, "%d+:%d+") then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function Notify(msg, color)
+	if Ctx.SetBottomStatus then
+		pcall(Ctx.SetBottomStatus, msg, color)
+	end
+end
+
 local function IsWhitelisted(p)
 	if not p or not Set or not Set.Combat or not Set.Combat.Whitelist then return false end
 	local name = s_l(p.Name)
@@ -40,17 +83,61 @@ local function IsEnemy(p)
 	return true
 end
 
+local function IiM()
+	if LP:GetAttribute("InMatch") == false or LP:GetAttribute("InLobby") == true then
+		Notify("[로비/비매치] 로비 속성 감지 -> 매치 아님", Color3.fromRGB(255, 195, 90))
+		return false
+	end
+
+	local char = LP.Character
+	if char and (HasLobbyKeyword(char:GetAttribute("State")) or HasLobbyKeyword(char:GetAttribute("Zone")) or HasLobbyKeyword(char.Parent and char.Parent.Name)) then
+		Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+		return false
+	end
+
+	if HasMatchHud() then
+		return true
+	end
+
+	if LP:GetAttribute("InMatch") == true then
+		return true
+	end
+
+	Notify("[로비/비매치] 매치 HUD 미감지 -> 로비/대기 상태로 판별", Color3.fromRGB(255, 195, 90))
+	return false
+end
+
 local function IvE(p)
 	if not p or p == LP then return false end
+	if not IiM() then return false end
+
+	local myChar = LP.Character
+	local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+	if Ctx.IsValidCombatTarget then
+		local ok, valid = pcall(Ctx.IsValidCombatTarget, p, myHrp)
+		if ok then
+			return valid == true
+		end
+	end
+
 	if not p.Character or not p.Character:FindFirstChild("HumanoidRootPart") then return false end
 	local h = p.Character:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 then return false end
+	if p.Character:FindFirstChildOfClass("ForceField") then
+		Notify(string.format("[로비/무적 제외] %s (ForceField 활성)", p.Name), Color3.fromRGB(255, 175, 90))
+		return false
+	end
+	if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) or HasLobbyKeyword(p.Character:GetAttribute("State")) or HasLobbyKeyword(p.Character:GetAttribute("Zone")) then
+		Notify(string.format("[로비 제외] %s (로비/구역 단서)", p.Name), Color3.fromRGB(255, 175, 90))
+		return false
+	end
+	if myHrp and (p.Character.HumanoidRootPart.Position - myHrp.Position).Magnitude > 350 then
+		Notify(string.format("[거리 제외] %s (350 studs 초과)", p.Name), Color3.fromRGB(255, 175, 90))
+		return false
+	end
 	if IsWhitelisted(p) then return false end
 	return IsEnemy(p)
-end
-
-local function IiM()
-	return true
 end
 
 local function FWSP()
@@ -119,7 +206,7 @@ end)
 t_s(function()
 	while true do
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
-		if Set.Movement and Set.Movement.AutoWeaponSwitch then
+		if Set.Movement and Set.Movement.AutoWeaponSwitch and IiM() then
 			pcall(function()
 				local slotIdx = tonumber(Set.Movement.WeaponSlotIndex) or 1
 				local targetKey = Enum.KeyCode.One
@@ -140,7 +227,7 @@ end)
 t_s(function()
 	while true do
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
-		if Set.Movement and Set.Movement.BodySpin then
+		if Set.Movement and Set.Movement.BodySpin and IiM() then
 			pcall(function()
 				local c = LP.Character
 				local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -164,11 +251,13 @@ local function StartAutoFire()
 	t_s(function()
 		while isMouseDown do
 			if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then break end
-			pcall(function()
-				VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-				t_w(0.01)
-				VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-			end)
+			if IiM() then
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+					t_w(0.01)
+					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+				end)
+			end
 			t_w(0.01)
 		end
 		isFiringLoopActive = false
@@ -190,6 +279,9 @@ end))
 
 t_i(Conns, LP.CharacterAdded:Connect(function()
 	if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+	if Ctx.ResetTargetTrack then
+		pcall(Ctx.ResetTargetTrack)
+	end
 	if Set.Combat and Set.Combat.AutoPickWeapons then
 		t_d(0.3, FWSP)
 	end
