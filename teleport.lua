@@ -68,6 +68,13 @@ local function IsHemiEnabled(Set)
 	return tp.HemiTPEnabled == true
 end
 
+local function ResetHemiState(label)
+	Ctx.IsAttackingTarget = false
+	Ctx.IsInVoidPhase = false
+	Ctx.PhaseLabel = label or "오프"
+	Ctx.PhaseRemaining = 0
+end
+
 local function GetBestTarget()
 	local Set = GetSet()
 	if Set and Set.Teleport and Set.Teleport.HemiTargetName and Set.Teleport.HemiTargetName ~= "" then
@@ -169,14 +176,17 @@ t_s(function()
 	while true do
 		local Set = GetSet()
 		if not Set or Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then
-			Ctx.IsAttackingTarget = false
-			Ctx.IsInVoidPhase = false
-			Ctx.PhaseLabel = "종료"
-			Ctx.PhaseRemaining = 0
+			ResetHemiState("종료")
 			break
 		end
 
-		if IsHemiEnabled(Set) and InMatch() then
+		if not IsHemiEnabled(Set) then
+			ResetHemiState("오프")
+			t_w(0.08)
+		elseif not InMatch() then
+			ResetHemiState("대기")
+			t_w(0.15)
+		else
 			local mC = LP.Character
 			local mH, h = mC and mC:FindFirstChild("HumanoidRootPart"), mC and mC:FindFirstChildOfClass("Humanoid")
 			if mH and h and h.Health > 0 then
@@ -186,8 +196,8 @@ t_s(function()
 					local tC = tH.Parent
 					local partName = (Set.Combat and Set.Combat.TargetPart) or "Head"
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
-					local rd = Set.Teleport.HemiRadius or 5000
-					local cY = Set.Teleport.HemiCenterY or 400
+					local rd = tonumber(Set.Teleport.HemiRadius) or 5000
+					local cY = tonumber(Set.Teleport.HemiCenterY) or 400
 
 					-- [공격 구간]
 					Ctx.IsAttackingTarget = true
@@ -200,12 +210,15 @@ t_s(function()
 					local offsetVal = tonumber(Set.Teleport.HemiOffsetDist) or 0.5
 
 					while true do
+						local curSet = GetSet()
+						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then
+							ResetHemiState("오프")
+							break
+						end
 						local elapsed = o_c() - attackStart
 						local rem = math.max(0, attackDuration - elapsed)
 						Ctx.PhaseRemaining = rem
 						if elapsed >= attackDuration then break end
-						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then break end
 						if not tPlr or not tPlr.Character or not tPlr.Character:FindFirstChild("HumanoidRootPart") then
 							CurrentTargetPlayer = nil
 							break
@@ -219,15 +232,15 @@ t_s(function()
 						if not Ctx.IsPickingUpDrop then
 							pcall(function()
 								mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-								local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
-								local oRad, oHgt = Set.Teleport.OrbitRadius or 5, Set.Teleport.OrbitHeight or 3
+								local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
+								local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
 								local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
 
 								local lookCFrame = C_n(combinedPos, tHd.Position)
 								mH.CFrame = lookCFrame
 								if cC then cC.CFrame = lookCFrame end
 
-								if Set.Teleport.HemiAutoShoot and elapsed >= shootDelay then
+								if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
 									t_w(0.01)
 									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
@@ -236,63 +249,59 @@ t_s(function()
 						end
 						t_w(0.02)
 					end
-					Ctx.PhaseRemaining = 0
 
-					-- [허공 구간]
-					Ctx.IsAttackingTarget = false
-					Ctx.IsInVoidPhase = true
-					Ctx.PhaseLabel = "허공"
+					if IsHemiEnabled(GetSet()) then
+						-- [허공 구간]
+						Ctx.IsAttackingTarget = false
+						Ctx.IsInVoidPhase = true
+						Ctx.PhaseLabel = "허공"
 
-					local voidStart = o_c()
-					local voidDuration = tonumber(Set.Teleport.HemiVoidTime) or 1.0
-					local voidSpeed = tonumber(Set.Teleport.VoidSpinSpeed) or 7
+						local voidStart = o_c()
+						local voidDuration = tonumber(Set.Teleport.HemiVoidTime) or 1.0
+						local voidSpeed = tonumber(Set.Teleport.VoidSpinSpeed) or 7
 
-					while true do
-						local elapsed = o_c() - voidStart
-						local rem = math.max(0, voidDuration - elapsed)
-						Ctx.PhaseRemaining = rem
-						if elapsed >= voidDuration then break end
-						local curSet = GetSet()
-						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then break end
-						if not Ctx.IsPickingUpDrop then
-							pcall(function()
-								if tH and tH.Parent then
-									local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
-									local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
-									local dSP = tH.Position + V_n(hX, hY, hZ)
-									mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-									mH.CFrame = C_n(dSP, tH.Position)
-									if cC then cC.CFrame = C_n(dSP, tH.Position) end
-								end
-							end)
+						while true do
+							local curSet = GetSet()
+							if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then
+								ResetHemiState("오프")
+								break
+							end
+							local elapsed = o_c() - voidStart
+							local rem = math.max(0, voidDuration - elapsed)
+							Ctx.PhaseRemaining = rem
+							if elapsed >= voidDuration then break end
+							if not Ctx.IsPickingUpDrop then
+								pcall(function()
+									if tH and tH.Parent then
+										local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
+										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
+										local dSP = tH.Position + V_n(hX, hY, hZ)
+										mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
+										mH.CFrame = C_n(dSP, tH.Position)
+										if cC then cC.CFrame = C_n(dSP, tH.Position) end
+									end
+								end)
+							end
+							t_w(1 / math.max(1, voidSpeed * 10))
 						end
-						t_w(1 / math.max(1, voidSpeed * 10))
 					end
 
-					Ctx.PhaseRemaining = 0
-					Ctx.IsInVoidPhase = false
-					Ctx.PhaseLabel = "대기"
+					if not IsHemiEnabled(GetSet()) then
+						ResetHemiState("오프")
+					else
+						Ctx.PhaseRemaining = 0
+						Ctx.IsInVoidPhase = false
+						Ctx.PhaseLabel = "대기"
+					end
 				else
-					Ctx.IsAttackingTarget = false
-					Ctx.IsInVoidPhase = false
-					Ctx.PhaseLabel = "타깃 대기"
-					Ctx.PhaseRemaining = 0
+					ResetHemiState("타깃 대기")
 					CurrentTargetPlayer = nil
 					t_w(0.1)
 				end
 			else
-				Ctx.IsAttackingTarget = false
-				Ctx.IsInVoidPhase = false
-				Ctx.PhaseLabel = "대기"
-				Ctx.PhaseRemaining = 0
+				ResetHemiState("대기")
 				t_w(0.2)
 			end
-		else
-			Ctx.IsAttackingTarget = false
-			Ctx.IsInVoidPhase = false
-			Ctx.PhaseLabel = "오프"
-			Ctx.PhaseRemaining = 0
-			t_w(0.1)
 		end
 	end
 end)
