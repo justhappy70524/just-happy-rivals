@@ -15,9 +15,78 @@ local V_n, V_z = Vector3.new, Vector3.zero
 local t_i, t_c = table.insert, table.clear
 local t_w, t_s, t_d = task.wait, task.spawn, task.delay
 local I_n = Instance.new
+local s_l = string.lower
 
 local Set = Ctx.Set
 local Conns = Ctx.Conns
+
+local function HasLobbyKeyword(str)
+	local low = s_l(tostring(str or ""))
+	if low == "" then return false end
+	return string.find(low, "lobby", 1, true) ~= nil
+		or string.find(low, "safe", 1, true) ~= nil
+		or string.find(low, "spawn", 1, true) ~= nil
+		or string.find(low, "menu", 1, true) ~= nil
+end
+
+local function IsValidCombatTarget(targetPlayer, myHrp)
+	if not targetPlayer or targetPlayer == LP then
+		return false
+	end
+
+	if Ctx.InMatch then
+		local okMatch, inMatch = pcall(Ctx.InMatch)
+		if okMatch and inMatch == false then
+			return false
+		end
+	end
+
+	if Ctx.IsEnemy then
+		local okEnemy, isEnemy = pcall(Ctx.IsEnemy, targetPlayer)
+		if okEnemy and isEnemy == false then
+			return false
+		end
+	end
+
+	if Ctx.IsWhitelisted then
+		local okWl, isWl = pcall(Ctx.IsWhitelisted, targetPlayer)
+		if okWl and isWl == true then
+			return false
+		end
+	end
+
+	if HasLobbyKeyword(targetPlayer:GetAttribute("State"))
+		or HasLobbyKeyword(targetPlayer:GetAttribute("Status"))
+		or HasLobbyKeyword(targetPlayer:GetAttribute("Zone"))
+		or HasLobbyKeyword(targetPlayer:GetAttribute("Area")) then
+		return false
+	end
+
+	local char = targetPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hrp or not hum or hum.Health <= 0 then
+		return false
+	end
+
+	if char:FindFirstChildOfClass("ForceField") then
+		return false
+	end
+
+	if HasLobbyKeyword(char:GetAttribute("State"))
+		or HasLobbyKeyword(char:GetAttribute("Zone"))
+		or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+		return false
+	end
+
+	if myHrp and (hrp.Position - myHrp.Position).Magnitude > 450 then
+		return false
+	end
+
+	return true
+end
+
+Ctx.IsValidCombatTarget = IsValidCombatTarget
 
 local HlC, IfC, Tracers = {}, {}, {}
 local ThemeColors = {
