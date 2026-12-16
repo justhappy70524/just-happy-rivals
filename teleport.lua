@@ -30,6 +30,12 @@ Ctx.PhaseRemaining = 0
 local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 
+local function Notify(msg, color)
+	if Ctx.SetBottomStatus then
+		pcall(Ctx.SetBottomStatus, msg, color)
+	end
+end
+
 local function GSN(n)
 	n = s_l(n or "")
 	if n == "" then return nil end
@@ -43,23 +49,56 @@ local function GSN(n)
 	return nil
 end
 
-local function IsValidEnemy(p)
-	if Ctx.IsValidEnemy then
-		return Ctx.IsValidEnemy(p)
+local function IsValidEnemy(p, myHrp)
+	if not p or p == LP then
+		return false
 	end
-	return p and p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") ~= nil
+	local hrpRef = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
+	if Ctx.IsValidCombatTarget then
+		local ok, res = pcall(Ctx.IsValidCombatTarget, p, hrpRef)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+	if Ctx.IsValidEnemy then
+		local ok, res = pcall(Ctx.IsValidEnemy, p)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
+	local char = p.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return char ~= nil and hrp ~= nil and hum ~= nil and hum.Health > 0 and char:FindFirstChildOfClass("ForceField") == nil
 end
 
 local function InMatch()
+	if Ctx.IsInMatchContext then
+		local ok, res = pcall(Ctx.IsInMatchContext)
+		if ok and type(res) == "boolean" then
+			return res
+		end
+	end
 	if Ctx.InMatch then
 		local ok, res = pcall(Ctx.InMatch)
-		if ok and res ~= nil then
+		if ok and type(res) == "boolean" then
 			return res
 		end
 	end
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	return char ~= nil and hum ~= nil and hum.Health > 0
+end
+
+local function ShouldDropCurrentTarget(plr, myHrp)
+	if not plr then return true end
+	if Ctx.ShouldDropTarget then
+		local ok, shouldDrop = pcall(Ctx.ShouldDropTarget, plr, myHrp)
+		if ok and shouldDrop == true then
+			return true
+		end
+	end
+	return not IsValidEnemy(plr, myHrp)
 end
 
 local function IsHemiEnabled(Set)
@@ -76,31 +115,47 @@ local function ResetHemiState(label)
 end
 
 local function GetBestTarget()
+	local mC = LP.Character
+	local mH = mC and mC:FindFirstChild("HumanoidRootPart")
+	if not mH then
+		CurrentTargetPlayer = nil
+		return nil, nil
+	end
+
+	if not InMatch() then
+		CurrentTargetPlayer = nil
+		if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
+		return nil, nil
+	end
+
 	local Set = GetSet()
 	if Set and Set.Teleport and Set.Teleport.HemiTargetName and Set.Teleport.HemiTargetName ~= "" then
 		local targetPlr = GSN(Set.Teleport.HemiTargetName)
-		if targetPlr and IsValidEnemy(targetPlr) then
+		if targetPlr and IsValidEnemy(targetPlr, mH) and not ShouldDropCurrentTarget(targetPlr, mH) then
 			local hrp = targetPlr.Character and targetPlr.Character:FindFirstChild("HumanoidRootPart")
-			if hrp then return hrp, targetPlr end
+			if hrp then
+				CurrentTargetPlayer = targetPlr
+				return hrp, targetPlr
+			end
 		end
 	end
 
-	local mC = LP.Character
-	local mH = mC and mC:FindFirstChild("HumanoidRootPart")
-	if not mH then return nil, nil end
-
 	if CurrentTargetPlayer and CurrentTargetPlayer.Parent then
-		if IsValidEnemy(CurrentTargetPlayer) then
+		if ShouldDropCurrentTarget(CurrentTargetPlayer, mH) then
+			CurrentTargetPlayer = nil
+		else
 			local tH = CurrentTargetPlayer.Character and CurrentTargetPlayer.Character:FindFirstChild("HumanoidRootPart")
 			if tH then return tH, CurrentTargetPlayer end
 		end
+	else
+		CurrentTargetPlayer = nil
 	end
 
 	local cP, cPlr, sD = nil, nil, math.huge
 	local pa = Players:GetPlayers()
 	for i = 1, #pa do
 		local p = pa[i]
-		if IsValidEnemy(p) then
+		if IsValidEnemy(p, mH) then
 			local tH = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 			if tH then
 				local d = (tH.Position - mH.Position).Magnitude
@@ -119,6 +174,14 @@ end
 
 local function TT()
 	if Ctx.IsPickingUpDrop then return end
+	if not InMatch() then
+		cTP = nil
+		cTarg = nil
+		CurrentTargetPlayer = nil
+		Notify("[로비/비매치] 매치 밖이라 타겟 이동 보류", Color3.fromRGB(255, 195, 90))
+		return
+	end
+
 	local Set = GetSet()
 	if not Set or not Set.Teleport then return end
 	if not Set.Teleport.OrbitTP and not Set.Teleport.AutoEnemyTP and (not Set.Teleport.TargetPlayerName or Set.Teleport.TargetPlayerName == "") then
@@ -135,7 +198,11 @@ local function TT()
 			cTarg, _ = GetBestTarget()
 		else
 			local tP = GSN(Set.Teleport.TargetPlayerName)
-			cTarg = tP and tP.Character and tP.Character:FindFirstChild("HumanoidRootPart")
+			if tP and IsValidEnemy(tP, mH) and not ShouldDropCurrentTarget(tP, mH) then
+				cTarg = tP.Character and tP.Character:FindFirstChild("HumanoidRootPart")
+			else
+				cTarg = nil
+			end
 		end
 	end
 
@@ -168,6 +235,7 @@ Ctx.GetBestTarget = GetBestTarget
 t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
 	if not gp and (input.KeyCode == Enum.KeyCode.Nine or input.KeyCode == Enum.KeyCode.KeypadNine) then
 		CurrentTargetPlayer = nil
+		if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
 	end
 end))
 
@@ -184,7 +252,10 @@ t_s(function()
 			ResetHemiState("오프")
 			t_w(0.08)
 		elseif not InMatch() then
+			CurrentTargetPlayer = nil
+			if Ctx.ResetTargetTrack then pcall(Ctx.ResetTargetTrack) end
 			ResetHemiState("대기")
+			Notify("[로비/비매치] 히트앤런 대기 중", Color3.fromRGB(255, 195, 90))
 			t_w(0.15)
 		else
 			local mC = LP.Character
@@ -192,7 +263,7 @@ t_s(function()
 			if mH and h and h.Health > 0 then
 				local cC = Workspace.CurrentCamera
 				local tH, tPlr = GetBestTarget()
-				if tH and tH.Parent then
+				if tH and tH.Parent and tPlr then
 					local tC = tH.Parent
 					local partName = (Set.Combat and Set.Combat.TargetPart) or "Head"
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
@@ -213,6 +284,10 @@ t_s(function()
 						local curSet = GetSet()
 						if not curSet or curSet.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token or not IsHemiEnabled(curSet) then
 							ResetHemiState("오프")
+							break
+						end
+						if not InMatch() or ShouldDropCurrentTarget(tPlr, mH) then
+							CurrentTargetPlayer = nil
 							break
 						end
 						local elapsed = o_c() - attackStart
@@ -250,7 +325,7 @@ t_s(function()
 						t_w(0.02)
 					end
 
-					if IsHemiEnabled(GetSet()) then
+					if IsHemiEnabled(GetSet()) and InMatch() then
 						-- [허공 구간]
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
@@ -266,13 +341,18 @@ t_s(function()
 								ResetHemiState("오프")
 								break
 							end
+							if not InMatch() then
+								CurrentTargetPlayer = nil
+								ResetHemiState("대기")
+								break
+							end
 							local elapsed = o_c() - voidStart
 							local rem = math.max(0, voidDuration - elapsed)
 							Ctx.PhaseRemaining = rem
 							if elapsed >= voidDuration then break end
 							if not Ctx.IsPickingUpDrop then
 								pcall(function()
-									if tH and tH.Parent then
+									if tH and tH.Parent and IsValidEnemy(tPlr, mH) then
 										local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
 										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
 										local dSP = tH.Position + V_n(hX, hY, hZ)
@@ -322,7 +402,7 @@ t_s(function()
 						local pa = Players:GetPlayers()
 						for i = 1, #pa do
 							local p = pa[i]
-							if IsValidEnemy(p) then
+							if IsValidEnemy(p, mH) then
 								local tH = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 								if tH then t_i(tgs, tH) end
 							end
