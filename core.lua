@@ -59,6 +59,20 @@ local function GetSafeTeamId(plr)
 	return val
 end
 
+local function HasDuelOrMatchTag(plr)
+	if not plr or not plr.GetAttribute then return false end
+	if plr:GetAttribute("InMatch") == true then
+		return true
+	end
+	local ok, spec = pcall(function()
+		return plr:GetAttribute("SpectatingDuelObjectID")
+	end)
+	if ok and spec ~= nil and tostring(spec) ~= "" then
+		return true
+	end
+	return false
+end
+
 local function IsSameTeam(targetPlayer)
 	if not targetPlayer or not LP then
 		return false
@@ -190,25 +204,6 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function HasActiveMatchSign(plr)
-	if not plr then return false end
-	if GetSafeTeamId(plr) ~= nil or plr.Team ~= nil then
-		return true
-	end
-	if plr:GetAttribute("InMatch") == true then
-		return true
-	end
-	if plr.GetAttribute then
-		local ok, val = pcall(function()
-			return plr:GetAttribute("SpectatingDuelObjectID")
-		end)
-		if ok and val ~= nil and tostring(val) ~= "" then
-			return true
-		end
-	end
-	return false
-end
-
 local function IsPlayerInLobbyState(plr)
 	if not plr then return true end
 	if plr:GetAttribute("InLobby") == true or plr:GetAttribute("InMatch") == false then
@@ -227,8 +222,9 @@ local function IsPlayerInLobbyState(plr)
 		return true
 	end
 
-	-- 팀/매치/관전 신호가 전혀 없고 EnvironmentID도 비어 있으면 로비 대기 상태로 간주
-	if not HasActiveMatchSign(plr) and GetSafeEnvId(plr) == nil then
+	local envId = GetSafeEnvId(plr)
+	local teamId = GetSafeTeamId(plr)
+	if envId == nil and teamId == nil and plr.Team == nil and not HasDuelOrMatchTag(plr) then
 		return true
 	end
 
@@ -241,15 +237,12 @@ local function GetEntityLocation(plrOrLp)
 		return "lobby", "대상 없음"
 	end
 
-	if targetPlr == LP then
-		if IsPlayerInLobbyState(LP) then
-			return "lobby", "로비/대기 상태"
-		end
-		return "match", "매치/게임 참여 중"
+	if IsPlayerInLobbyState(LP) then
+		return "lobby", "로비/대기 상태"
 	end
 
-	if IsPlayerInLobbyState(LP) then
-		return "lobby", "내 위치가 로비"
+	if targetPlr == LP then
+		return "match", "매치/게임 참여 중"
 	end
 
 	if IsPlayerInLobbyState(targetPlr) then
@@ -258,11 +251,15 @@ local function GetEntityLocation(plrOrLp)
 
 	local myEnv = GetSafeEnvId(LP)
 	local theirEnv = GetSafeEnvId(targetPlr)
-	if myEnv and theirEnv and myEnv ~= theirEnv then
-		return "lobby", "다른 EnvironmentID"
+	if myEnv then
+		if theirEnv ~= myEnv then
+			return "lobby", "다른 EnvironmentID"
+		end
+	elseif theirEnv then
+		return "lobby", "대상만 EnvironmentID 보유"
 	end
 
-	return "match", "매치/전투 대상"
+	return "match", "동일 구역/매치 대상"
 end
 
 Ctx.GetEntityLocation = GetEntityLocation
@@ -286,6 +283,8 @@ local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
 	end)
 	return ok and col or COLOR_LOBBY
 end
+
+Ctx.GetPlayerVisualColor = GetPlayerVisualColor
 
 local function IsInMatchContext()
 	if IsUnloaded() then
