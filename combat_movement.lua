@@ -261,6 +261,82 @@ t_s(function()
 	end
 end)
 
+-- 3모드 적용 루프 (1. 위아래 뒤집기 / 2. 위(아래) 보고 눕기 / 3. Y축 회전)
+local poseAngle = 0
+local lastPoseClock = os.clock()
+local origPoseAutoRotate = nil
+
+local function RestorePoseState()
+	pcall(function()
+		local c = LP.Character
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		local hrp = c and c:FindFirstChild("HumanoidRootPart")
+		if hum then
+			hum.AutoRotate = (origPoseAutoRotate ~= nil) and origPoseAutoRotate or true
+			hum.PlatformStand = false
+		end
+		if hrp then
+			hrp.Anchored = false
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
+end
+
+t_s(function()
+	while true do
+		if IsScriptUnloaded() then
+			RestorePoseState()
+			break
+		end
+
+		local now = os.clock()
+		local dt = math.clamp(now - lastPoseClock, 0, 0.1)
+		lastPoseClock = now
+
+		local mSet = Set and Set.Movement
+		local isPoseActive = (mSet and mSet.PoseEnabled == true and IiM())
+
+		if isPoseActive then
+			local spd = tonumber(mSet.PoseSpeed) or 1
+			poseAngle = (poseAngle + dt * 4.0 * spd) % (math.pi * 2)
+
+			pcall(function()
+				local c = LP.Character
+				local hum = c and c:FindFirstChildOfClass("Humanoid")
+				local hrp = c and c:FindFirstChild("HumanoidRootPart")
+				if not hum or not hrp or hum.Health <= 0 then return end
+
+				if origPoseAutoRotate == nil then
+					origPoseAutoRotate = hum.AutoRotate
+				end
+
+				hum.AutoRotate = false
+				hum.PlatformStand = false
+				hrp.Anchored = false
+				hrp.AssemblyAngularVelocity = Vector3.zero
+
+				local mode = mSet.PoseMode or "Flip"
+				local curPos = hrp.CFrame.Position
+
+				if mode == "Flip" then
+					hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
+				elseif mode == "LieUp" then
+					hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(math.pi * 0.5, 0, 0)
+				elseif mode == "SpinY" then
+					hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, poseAngle, 0)
+				end
+			end)
+		else
+			if origPoseAutoRotate ~= nil then
+				RestorePoseState()
+				origPoseAutoRotate = nil
+			end
+		end
+
+		t_w(0.02)
+	end
+end)
+
 -- 마우스 좌클릭 홀드 시 자동 연사
 local isMouseDown = false
 local isFiringLoopActive = false
@@ -299,6 +375,7 @@ end))
 t_i(Conns, LP.CharacterAdded:Connect(function()
 	if IsScriptUnloaded() then return end
 	lastLobbyNotifyState = nil
+	origPoseAutoRotate = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
 	end
