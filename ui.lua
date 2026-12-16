@@ -127,6 +127,9 @@ local function LdC()
 			if Set.Teleport.HemiVoidTime == nil then Set.Teleport.HemiVoidTime = 2 end
 			if Set.Teleport.VoidSpinSpeed == nil then Set.Teleport.VoidSpinSpeed = 7 end
 			if Set.Teleport.HemiOffsetDist == nil then Set.Teleport.HemiOffsetDist = 0.5 end
+			if Set.Movement.PoseEnabled == nil then Set.Movement.PoseEnabled = false end
+			if not Set.Movement.PoseMode then Set.Movement.PoseMode = "Flip" end
+			if not Set.Movement.PoseSpeed then Set.Movement.PoseSpeed = 1 end
 			if Ctx.UpdateUI then Ctx.UpdateUI() end
 			RefreshLanguage()
 		end
@@ -750,6 +753,9 @@ ACB(mPnl, "WeaponSwitchSlot", { "1", "2", "3", "4" }, Set.Movement.WeaponSlotInd
 ATg(mPnl, "BodySpin", Set.Movement.BodySpin, function(v) Set.Movement.BodySpin = v end)
 ASlWithInput(mPnl, "BodySpinSpeed", 1, 50, Set.Movement.BodySpinSpeed, function(v) Set.Movement.BodySpinSpeed = v end, 1)
 ACB(mPnl, "BodySpinDir", { "Right", "Left" }, Set.Movement.BodySpinDir, function(v) Set.Movement.BodySpinDir = v end)
+ATg(mPnl, "PoseEnabled", Set.Movement.PoseEnabled, function(v) Set.Movement.PoseEnabled = v end)
+ACB(mPnl, "PoseMode", { "Flip", "LieUp", "SpinY" }, Set.Movement.PoseMode, function(v) Set.Movement.PoseMode = v end)
+ASlWithInput(mPnl, "PoseSpeed", 0.1, 10, Set.Movement.PoseSpeed, function(v) Set.Movement.PoseSpeed = v end, 0.1)
 ATg(mPnl, "AutoJoin", Set.Matchmaking.AutoJoin, function(v)
 	Set.Matchmaking.AutoJoin = v
 	if v and Ctx.JoinMatch then task.spawn(Ctx.JoinMatch) end
