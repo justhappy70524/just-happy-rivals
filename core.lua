@@ -188,8 +188,6 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "hub", 1, true) ~= nil
 		or string.find(low, "waiting", 1, true) ~= nil
 		or string.find(low, "shootingrange", 1, true) ~= nil
-		or string.find(low, "safe", 1, true) ~= nil
-		or string.find(low, "spawn", 1, true) ~= nil
 		or string.find(low, "menu", 1, true) ~= nil
 end
 
@@ -211,16 +209,10 @@ local function IsPlayerInLobbyState(plr)
 		return true
 	end
 
-	local envId = GetSafeEnvId(plr)
-	local teamId = GetSafeTeamId(plr)
-	if envId == nil and teamId == nil and plr.Team == nil then
-		return true
-	end
-
 	return false
 end
 
--- EnvironmentID와 로비/매치 상태 기반으로 동일 게임/로비 여부 판별
+-- 명시적 로비 상태와 양쪽 EnvironmentID가 다를 때만 분리
 local function GetEntityLocation(plrOrLp)
 	local targetPlr = plrOrLp or LP
 	if not targetPlr then
@@ -244,11 +236,11 @@ local function GetEntityLocation(plrOrLp)
 
 	local myEnv = GetSafeEnvId(LP)
 	local theirEnv = GetSafeEnvId(targetPlr)
-	if myEnv ~= theirEnv then
+	if myEnv and theirEnv and myEnv ~= theirEnv then
 		return "lobby", "다른 EnvironmentID"
 	end
 
-	return "match", "동일 구역/매치"
+	return "match", "매치/전투 대상"
 end
 
 Ctx.GetEntityLocation = GetEntityLocation
