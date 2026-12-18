@@ -5,6 +5,7 @@ Ctx.Set = Ctx.Set or {}
 Ctx.Conns = Ctx.Conns or {}
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +19,9 @@ local Set = Ctx.Set
 local Conns = Ctx.Conns
 
 local lastLobbyNotifyState = nil
+local simAngle = 0
+local lastPoseClock = os.clock()
+local origAutoRotate = nil
 
 local function IsScriptUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
@@ -48,7 +52,7 @@ local function IsWhitelisted(p)
 	for i = 1, 10 do
 		local str = Set.Combat.Whitelist[i]
 		if str and str ~= "" then
-			local clean = s_l(string.gsub(str, "^%s*(.-)%s*$","%1"))
+			local clean = s_l(string.gsub(str, "^%s*(.-)%s*$", "%1"))
 			if clean ~= "" and (name == clean or disp == clean) then
 				return true
 			end
@@ -84,9 +88,6 @@ local function IsEnemy(p)
 			return res
 		end
 	end
-	if Set and Set.Combat and Set.Combat.TeamCheck == false then
-		return true
-	end
 	return not IsSameTeamByIdOrTeam(p)
 end
 
@@ -98,11 +99,7 @@ local function IiM()
 	if Ctx.IsInMatchContext then
 		local okMatch, inMatch = pcall(Ctx.IsInMatchContext)
 		if okMatch and type(inMatch) == "boolean" then
-			if not inMatch then
-				lastLobbyNotifyState = "ctx_lobby"
-			else
-				lastLobbyNotifyState = "in_match"
-			end
+			lastLobbyNotifyState = inMatch and "in_match" or "ctx_lobby"
 			return inMatch
 		end
 	end
@@ -220,6 +217,77 @@ Ctx.InMatch = IiM
 Ctx.PickWeapons = FWSP
 Ctx.JoinMatch = FMP
 
+local function GetCharParts()
+	local char = LP.Character
+	if not char then return nil end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not hrp or hum.Health <= 0 then return nil end
+	return char, hum, hrp
+end
+
+local function SaveOriginals(hum)
+	if hum and origAutoRotate == nil then
+		origAutoRotate = hum.AutoRotate
+	end
+end
+
+local function RestorePoseCharacter(hum, hrp)
+	pcall(function()
+		if hum then
+			hum.AutoRotate = (origAutoRotate ~= nil) and origAutoRotate or true
+			hum.PlatformStand = false
+		end
+		if hrp then
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
+end
+
+-- 안티에임 (FLIP / LIE_UP / SPIN_Y)
+local function ApplyAntiAimPose()
+	if IsScriptUnloaded() then return end
+	local mv = Set and Set.Movement
+	if not mv or not mv.PoseEnabled then
+		lastPoseClock = os.clock()
+		return
+	end
+
+	local now = os.clock()
+	local dt = math.clamp(now - lastPoseClock, 0, 0.1)
+	lastPoseClock = now
+
+	local speedMult = tonumber(mv.PoseSpeed) or 1.0
+	simAngle = (simAngle + dt * 4.0 * speedMult) % (math.pi * 2)
+
+	local _, hum, hrp = GetCharParts()
+	if not hum or not hrp then return end
+
+	SaveOriginals(hum)
+
+	local mode = tostring(mv.PoseMode or "Flip")
+	pcall(function()
+		hum.AutoRotate = false
+		hum.PlatformStand = true
+
+		local curPos = hrp.CFrame.Position
+		hrp.AssemblyAngularVelocity = Vector3.zero
+
+		if mode == "Flip" or mode == "FLIP" then
+			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
+		elseif mode == "LieUp" or mode == "LIE_UP" then
+			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(math.pi * 0.5, 0, 0)
+		elseif mode == "SpinY" or mode == "SPIN_Y" then
+			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, simAngle, 0)
+		else
+			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
+		end
+	end)
+end
+
+t_i(Conns, RunService.Stepped:Connect(ApplyAntiAimPose))
+t_i(Conns, RunService.RenderStepped:Connect(ApplyAntiAimPose))
+
 -- 오토 리스폰 (사망 시 스페이스바 연타)
 t_s(function()
 	while true do
@@ -260,25 +328,6 @@ t_s(function()
 	end
 end)
 
--- 캐릭터 몸체 자동 회전
-t_s(function()
-	while true do
-		if IsScriptUnloaded() then break end
-		if Set.Movement and Set.Movement.BodySpin and IiM() then
-			pcall(function()
-				local c = LP.Character
-				local hrp = c and c:FindFirstChild("HumanoidRootPart")
-				if hrp then
-					local speed = (Set.Movement.BodySpinSpeed or 10) * 0.05
-					local _, curY, _ = hrp.CFrame:ToOrientation()
-					hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, curY + (Set.Movement.BodySpinDir == "Left" and speed or -speed), 0)
-				end
-			end)
-		end
-		t_w(0.03)
-	end
-end)
-
 -- 마우스 좌클릭 홀드 시 자동 연사
 local isMouseDown = false
 local isFiringLoopActive = false
@@ -316,6 +365,7 @@ end))
 
 t_i(Conns, LP.CharacterAdded:Connect(function()
 	if IsScriptUnloaded() then return end
+	origAutoRotate = nil
 	lastLobbyNotifyState = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
