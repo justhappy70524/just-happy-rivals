@@ -22,6 +22,9 @@ local lastLobbyNotifyState = nil
 local simAngle = 0
 local lastPoseClock = os.clock()
 local origAutoRotate = nil
+local pausedTracks = {}
+local origRootC0 = nil
+local wasPoseActive = false
 
 local function IsScriptUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
@@ -232,24 +235,81 @@ local function SaveOriginals(hum)
 	end
 end
 
+local function GetRootMotor(char, hrp)
+	if not char then return nil end
+	local torso = char:FindFirstChild("Torso") or char:FindFirstChild("LowerTorso")
+	if hrp and hrp:FindFirstChild("RootJoint") then
+		return hrp.RootJoint
+	end
+	if torso and torso:FindFirstChild("Root") then
+		return torso.Root
+	end
+	return nil
+end
+
+local function SetAnimTracksPaused(hum, pause)
+	if not hum then return end
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then return end
+
+	if pause then
+		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+			if not pausedTracks[track] then
+				pausedTracks[track] = track.Speed
+				pcall(function() track:AdjustSpeed(0) end)
+			end
+		end
+	else
+		for track, prevSpeed in pairs(pausedTracks) do
+			pcall(function()
+				if track then
+					track:AdjustSpeed(prevSpeed or 1)
+				end
+			end)
+			pausedTracks[track] = nil
+		end
+	end
+end
+
 local function RestorePoseCharacter(hum, hrp)
+	local char = hum and hum.Parent
+	local rootMotor = GetRootMotor(char, hrp)
 	pcall(function()
+		SetAnimTracksPaused(hum, false)
+		if rootMotor and origRootC0 then
+			rootMotor.C0 = origRootC0
+		end
 		if hum then
 			hum.AutoRotate = (origAutoRotate ~= nil) and origAutoRotate or true
 			hum.PlatformStand = false
 		end
 		if hrp then
+			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 		end
 	end)
+	origRootC0 = nil
+	wasPoseActive = false
 end
 
 -- 안티에임 (FLIP / LIE_UP / SPIN_Y)
 local function ApplyAntiAimPose()
-	if IsScriptUnloaded() then return end
+	if IsScriptUnloaded() then
+		if wasPoseActive then
+			local _, hum, hrp = GetCharParts()
+			RestorePoseCharacter(hum, hrp)
+		end
+		return
+	end
+
 	local mv = Set and Set.Movement
-	if not mv or not mv.PoseEnabled then
+	local _, hum, hrp = GetCharParts()
+
+	if not mv or not mv.PoseEnabled or not hum or not hrp then
 		lastPoseClock = os.clock()
+		if wasPoseActive then
+			RestorePoseCharacter(hum, hrp)
+		end
 		return
 	end
 
@@ -260,32 +320,41 @@ local function ApplyAntiAimPose()
 	local speedMult = tonumber(mv.PoseSpeed) or 1.0
 	simAngle = (simAngle + dt * 4.0 * speedMult) % (math.pi * 2)
 
-	local _, hum, hrp = GetCharParts()
-	if not hum or not hrp then return end
-
 	SaveOriginals(hum)
+	local rootMotor = GetRootMotor(hum.Parent, hrp)
+	if rootMotor and origRootC0 == nil then
+		origRootC0 = rootMotor.C0
+	end
+	wasPoseActive = true
 
 	local mode = tostring(mv.PoseMode or "Flip")
 	pcall(function()
 		hum.AutoRotate = false
 		hum.PlatformStand = true
+		SetAnimTracksPaused(hum, true)
 
 		local curPos = hrp.CFrame.Position
+		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 
 		if mode == "Flip" or mode == "FLIP" then
+			if rootMotor and origRootC0 then rootMotor.C0 = origRootC0 end
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
 		elseif mode == "LieUp" or mode == "LIE_UP" then
+			if rootMotor then
+				rootMotor.C0 = CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, 0)
+			end
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(math.pi * 0.5, 0, 0)
 		elseif mode == "SpinY" or mode == "SPIN_Y" then
+			if rootMotor and origRootC0 then rootMotor.C0 = origRootC0 end
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, simAngle, 0)
 		else
+			if rootMotor and origRootC0 then rootMotor.C0 = origRootC0 end
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
 		end
 	end)
 end
 
-t_i(Conns, RunService.Stepped:Connect(ApplyAntiAimPose))
 t_i(Conns, RunService.RenderStepped:Connect(ApplyAntiAimPose))
 
 -- 오토 리스폰 (사망 시 스페이스바 연타)
@@ -366,6 +435,9 @@ end))
 t_i(Conns, LP.CharacterAdded:Connect(function()
 	if IsScriptUnloaded() then return end
 	origAutoRotate = nil
+	origRootC0 = nil
+	wasPoseActive = false
+	table.clear(pausedTracks)
 	lastLobbyNotifyState = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
