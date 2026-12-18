@@ -26,12 +26,12 @@ Ctx.ESPColorOptions = { "Red", "Green", "Blue", "Yellow", "Cyan", "Purple", "Whi
 Ctx.Lang = {
 	KO = {
 		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals", Config = "Config",
+		FireButton = "연속 사격 마우스 버튼 (좌/우)",
 		TargetPart = "히트앤런 타겟 부위 설정", Whitelist = "화이트리스트 유저 ",
 		AutoPick = "무기 자동 선택 활성화", Slot1 = "  └ 슬롯 1 (주무기)", Slot2 = "  └ 슬롯 2 (보조무기)", Slot3 = "  └ 슬롯 3 (근접무기)", Slot4 = "  └ 슬롯 4 (유틸리티)",
 		Noclip = "노클립 (벽 통과)", AutoJoin = "오토 매칭 (자동 게임 시작)", MatchMode = "  └ 매칭 모드 셀렉터",
-		AutoFireBtn = "자동 연사 마우스 버튼 (좌/우)",
 		TargetName = "대상 유저 닉네임", ImmediateTP = "대상에게 즉시 순간이동 (TP)",
-		LoopTP = "대상에게 무한 루프 TP 고정", MatchTargetDir = "TP 시 대상과 같은 방향 보기 (캐릭터 회전)",
+		LoopTP = "대상에게 무한 루프 TP 고정", MatchDir = "TP 시 대상과 같은 방향 보기 (캐릭터 회전)",
 		Orbit = "머리 위 초고속 회전 TP (Orbit)", OrbitRad = "회전 가변 반경 (Orbit Radius)",
 		OrbitH = "회전 가변 높이 (Orbit Height)", OrbitSp = "회전 가변 속도 (Orbit Speed)", AutoEnemy = "적 자동 인식 순간이동",
 		OffsetX = "TP 오프셋 X (좌우)", OffsetY = "TP 오프셋 Y (상하)", OffsetZ = "TP 오프셋 Z (거리)", HemiTP = "[통합] 히트앤런 + 초고속 회전 (Orbit)",
@@ -52,12 +52,12 @@ Ctx.Lang = {
 	},
 	EN = {
 		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals", Config = "Config",
+		FireButton = "Rapid Fire Mouse Button (Left/Right)",
 		TargetPart = "Hit & Run Target Part", Whitelist = "Whitelist User ",
 		AutoPick = "Auto Pick Weapons Enabled", Slot1 = "  └ Slot 1 (Primary)", Slot2 = "  └ Slot 2 (Secondary)", Slot3 = "  └ Slot 3 (Melee)", Slot4 = "  └ Slot 4 (Utility)",
 		Noclip = "Noclip (Pass Through Walls)", AutoJoin = "Auto Matchmaking (Auto Join)", MatchMode = "  └ Matchmaking Mode Selector",
-		AutoFireBtn = "Auto Fire Mouse Button (Left/Right)",
 		TargetName = "Target Player Name", ImmediateTP = "Instant TP to Target",
-		LoopTP = "Infinite Loop TP to Target", MatchTargetDir = "Match Target Facing Direction (Character)",
+		LoopTP = "Infinite Loop TP to Target", MatchDir = "Match Target Facing Direction on TP (Char)",
 		Orbit = "Head Orbit TP (Orbit)", OrbitRad = "Orbit Radius",
 		OrbitH = "Orbit Height", OrbitSp = "Orbit Speed", AutoEnemy = "Auto Enemy Detect TP",
 		OffsetX = "TP Offset X (Left/Right)", OffsetY = "TP Offset Y (Up/Down)", OffsetZ = "TP Offset Z (Distance)", HemiTP = "[Integrated] Hit & Run + Orbit",
@@ -80,6 +80,7 @@ Ctx.Lang = {
 
 Ctx.DefaultSet = {
 	Combat = {
+		FireMouseButton = "Left",
 		TargetPart = "Head", AutoPickWeapons = false,
 		WeaponSlot1 = "Assault Rifle", WeaponSlot2 = "Handgun", WeaponSlot3 = "Fists", WeaponSlot4 = "Grenade",
 		Whitelist = { "", "", "", "", "", "", "", "", "", "" }
@@ -88,7 +89,6 @@ Ctx.DefaultSet = {
 	Movement = {
 		NoclipEnabled = false, AutoRespawn = false,
 		AutoWeaponSwitch = false, WeaponSlotIndex = "1",
-		AutoFireButton = "Left",
 		PoseEnabled = false, PoseMode = "Flip", PoseSpeed = 1
 	},
 	Teleport = {
