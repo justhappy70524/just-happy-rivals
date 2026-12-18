@@ -113,6 +113,8 @@ local function LdC()
 			if type(Set.Combat.Whitelist) ~= "table" then
 				Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
 			end
+			if not Set.Combat.FireMouseButton then Set.Combat.FireMouseButton = "Left" end
+			if Set.Teleport.MatchTargetDir == nil then Set.Teleport.MatchTargetDir = false end
 			local w = Ctx.Weapons or {}
 			if w.Primary and not t_f(w.Primary, Set.Combat.WeaponSlot1) then Set.Combat.WeaponSlot1 = "Assault Rifle" end
 			if w.Secondary and not t_f(w.Secondary, Set.Combat.WeaponSlot2) then Set.Combat.WeaponSlot2 = "Handgun" end
@@ -740,7 +742,8 @@ end
 local Wep = Ctx.Weapons or {}
 local EspCols = Ctx.ESPColorOptions or { "Red", "Green", "Blue", "Yellow", "Cyan", "Purple", "White", "Black" }
 
--- Combat (TeamCheck 삭제됨)
+-- Combat
+ACB(cPnl, "FireButton", { "Left", "Right" }, Set.Combat.FireMouseButton, function(v) Set.Combat.FireMouseButton = v end)
 ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, Set.Combat.TargetPart, function(v) Set.Combat.TargetPart = v end)
 for i = 1, 10 do
 	ATB(cPnl, "Whitelist", Set.Combat.Whitelist[i] or "", function(v) Set.Combat.Whitelist[i] = v end, true, i)
@@ -754,7 +757,7 @@ ACB(cPnl, "Slot2", Wep.Secondary or { "Handgun", "None" }, Set.Combat.WeaponSlot
 ACB(cPnl, "Slot3", Wep.Melee or { "Fists", "None" }, Set.Combat.WeaponSlot3, function(v) Set.Combat.WeaponSlot3 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
 ACB(cPnl, "Slot4", Wep.Utility or { "Grenade", "None" }, Set.Combat.WeaponSlot4, function(v) Set.Combat.WeaponSlot4 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
 
--- Movement (AntiVoid 및 BodySpin 삭제됨, 안티에임 PoseEnabled/PoseMode/PoseSpeed 유지)
+-- Movement
 ATg(mPnl, "Noclip", Set.Movement.NoclipEnabled, function(v) Set.Movement.NoclipEnabled = v end)
 ATg(mPnl, "AutoRespawn", Set.Movement.AutoRespawn, function(v) Set.Movement.AutoRespawn = v end)
 ATg(mPnl, "AutoWeaponSwitch", Set.Movement.AutoWeaponSwitch, function(v) Set.Movement.AutoWeaponSwitch = v end)
@@ -772,6 +775,7 @@ ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경�
 ATB(tPnl, "TargetName", Set.Teleport.TargetPlayerName, function(v) Set.Teleport.TargetPlayerName = v end)
 AAB(tPnl, "ImmediateTP", function() if Ctx.ImmediateTP then Ctx.ImmediateTP() end end)
 ATg(tPnl, "LoopTP", Set.Teleport.LoopTPTo, function(v) Set.Teleport.LoopTPTo = v end)
+ATg(tPnl, "MatchDir", Set.Teleport.MatchTargetDir, function(v) Set.Teleport.MatchTargetDir = v end)
 ATg(tPnl, "Orbit", Set.Teleport.OrbitTP, function(v) Set.Teleport.OrbitTP = v end)
 ASlWithInput(tPnl, "OrbitRad", 1, 30, Set.Teleport.OrbitRadius, function(v) Set.Teleport.OrbitRadius = v end, 1)
 ASlWithInput(tPnl, "OrbitH", -20, 50, Set.Teleport.OrbitHeight, function(v) Set.Teleport.OrbitHeight = v end, 1)
@@ -793,7 +797,7 @@ ASlWithInput(tPnl, "HemiCenter", 100, 5000, Set.Teleport.HemiCenterY, function(v
 ATg(tPnl, "MultiTP", Set.Teleport.MultiTPEnabled, function(v) Set.Teleport.MultiTPEnabled = v end)
 ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, Set.Teleport.MultiTPSpeed, function(v) Set.Teleport.MultiTPSpeed = v end, 1)
 
--- Visuals (팀/적/로비 ESP 토글+색상, 체력/거리 분리)
+-- Visuals
 ATg(vPnl, "ESP", Set.Visuals.ESPEnabled, function(v) Set.Visuals.ESPEnabled = v end)
 ATg(vPnl, "ESPTeam", Set.Visuals.ESPTeamEnabled, function(v) Set.Visuals.ESPTeamEnabled = v end)
 ACB(vPnl, "ESPTeamColor", EspCols, Set.Visuals.ESPTeamColor, function(v) Set.Visuals.ESPTeamColor = v end)
