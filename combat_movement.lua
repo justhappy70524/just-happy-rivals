@@ -24,6 +24,16 @@ local lastPoseClock = os.clock()
 local origAutoRotate = nil
 local wasPoseActive = false
 
+local function GetFireMouseButtonCode()
+	local btn = (Set and Set.Combat and Set.Combat.FireMouseButton) or "Left"
+	if tostring(btn) == "Right" then
+		return 1
+	end
+	return 0
+end
+
+Ctx.GetFireMouseButtonCode = GetFireMouseButtonCode
+
 local function IsScriptUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
 end
@@ -246,7 +256,7 @@ local function RestorePoseCharacter(hum, hrp)
 	end)
 end
 
--- 참고용 코드 방식(PlatformStand=false, Anchored=false, Stepped+RenderStepped) 기반 안티에임
+-- 안티에임 (FLIP / LIE_UP / SPIN_Y)
 local function ApplyAntiAimPose()
 	if IsScriptUnloaded() then
 		if wasPoseActive then
@@ -347,7 +357,7 @@ t_s(function()
 	end
 end)
 
--- 마우스 좌클릭 홀드 시 자동 연사
+-- 마우스 좌클릭 홀드 시 선택한 버튼(좌/우)으로 자동 연사
 local isMouseDown = false
 local isFiringLoopActive = false
 local function StartAutoFire()
@@ -357,10 +367,11 @@ local function StartAutoFire()
 		while isMouseDown do
 			if IsScriptUnloaded() then break end
 			if IiM() then
+				local btnCode = GetFireMouseButtonCode()
 				pcall(function()
-					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+					VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
 					t_w(0.01)
-					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+					VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
 				end)
 			end
 			t_w(0.01)
