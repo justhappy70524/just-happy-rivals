@@ -240,13 +240,13 @@ local function RestorePoseCharacter(hum, hrp)
 			hum.PlatformStand = false
 		end
 		if hrp then
+			hrp.Anchored = false
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.AssemblyLinearVelocity = Vector3.zero
 		end
 	end)
 end
 
--- 안티에임 (FLIP / LIE_UP / SPIN_Y) - 단일 RenderStepped 루프로 잔떨림 완화
+-- 참고용 코드 방식(PlatformStand=false, Anchored=false, Stepped+RenderStepped) 기반 안티에임
 local function ApplyAntiAimPose()
 	if IsScriptUnloaded() then
 		if wasPoseActive then
@@ -286,11 +286,11 @@ local function ApplyAntiAimPose()
 	local mode = string.upper(tostring(mv.PoseMode or "FLIP"))
 	pcall(function()
 		hum.AutoRotate = false
-		hum.PlatformStand = true
+		hum.PlatformStand = false
 
-		local curPos = hrp.Position
+		local curPos = hrp.CFrame.Position
+		hrp.Anchored = false
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.AssemblyLinearVelocity = Vector3.zero
 
 		if mode == "FLIP" then
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
@@ -304,6 +304,7 @@ local function ApplyAntiAimPose()
 	end)
 end
 
+t_i(Conns, RunService.Stepped:Connect(ApplyAntiAimPose))
 t_i(Conns, RunService.RenderStepped:Connect(ApplyAntiAimPose))
 
 -- 오토 리스폰 (사망 시 스페이스바 연타)
