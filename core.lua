@@ -25,11 +25,22 @@ local s_l = string.lower
 local Set = Ctx.Set
 local Conns = Ctx.Conns
 
-local COLOR_LOBBY = Color3.fromRGB(12, 12, 14)
-local COLOR_ENEMY = Color3.fromRGB(255, 45, 45)
-local COLOR_ALLY = Color3.fromRGB(45, 140, 255)
-local COLOR_INFO_ENEMY = Color3.fromRGB(255, 85, 85)
-local COLOR_INFO_ALLY = Color3.fromRGB(85, 170, 255)
+local ESPColorPalette = {
+	Red = Color3.fromRGB(255, 45, 45),
+	Green = Color3.fromRGB(45, 235, 110),
+	Blue = Color3.fromRGB(45, 140, 255),
+	Yellow = Color3.fromRGB(255, 220, 45),
+	Cyan = Color3.fromRGB(45, 235, 235),
+	Purple = Color3.fromRGB(175, 85, 255),
+	White = Color3.fromRGB(245, 245, 245),
+	Black = Color3.fromRGB(12, 12, 14)
+}
+
+local function ResolveESPColor(colorName, fallback)
+	if typeof(colorName) == "Color3" then return colorName end
+	local key = tostring(colorName or "")
+	return ESPColorPalette[key] or fallback
+end
 
 local statusGui, statusLabel
 local lastStatusText = ""
@@ -268,20 +279,38 @@ Ctx.IsPlayerInLobby = function(plr)
 	return loc == "lobby"
 end
 
+-- 카테고리("lobby" | "team" | "enemy")와 색상/활성 상태 반환
+local function GetPlayerESPState(targetPlayer)
+	local vis = (Set and Set.Visuals) or {}
+	local lobbyCol = ResolveESPColor(vis.ESPLobbyColor, ESPColorPalette.Black)
+	local teamCol = ResolveESPColor(vis.ESPTeamColor, ESPColorPalette.Blue)
+	local enemyCol = ResolveESPColor(vis.ESPEnemyColor, ESPColorPalette.Red)
+
+	if vis.ESPEnabled == false then
+		return false, lobbyCol, "off"
+	end
+
+	local okLoc, loc = pcall(GetEntityLocation, targetPlayer)
+	if not okLoc or loc == "lobby" then
+		local enabled = (vis.ESPLobbyEnabled ~= false)
+		return enabled, lobbyCol, "lobby"
+	end
+
+	if IsSameTeam(targetPlayer) then
+		local enabled = (vis.ESPTeamEnabled ~= false)
+		return enabled, teamCol, "team"
+	end
+
+	local enabled = (vis.ESPEnemyEnabled ~= false)
+	return enabled, enemyCol, "enemy"
+end
+
 local function GetPlayerVisualColor(targetPlayer, isInfoLabel)
-	local ok, col = pcall(function()
-		if GetEntityLocation(LP) == "lobby" or GetEntityLocation(targetPlayer) == "lobby" then
-			return COLOR_LOBBY
-		end
-		local isEnemy = IsEnemy(targetPlayer)
-		local isWL = (Ctx.IsWhitelisted and Ctx.IsWhitelisted(targetPlayer)) or false
-		local isTarget = isEnemy and not isWL
-		if isInfoLabel then
-			return isTarget and COLOR_INFO_ENEMY or COLOR_INFO_ALLY
-		end
-		return isTarget and COLOR_ENEMY or COLOR_ALLY
+	local ok, _, col = pcall(function()
+		local _, c = GetPlayerESPState(targetPlayer)
+		return c
 	end)
-	return ok and col or COLOR_LOBBY
+	return ok and col or ResolveESPColor(Set and Set.Visuals and Set.Visuals.ESPLobbyColor, ESPColorPalette.Black)
 end
 
 Ctx.GetPlayerVisualColor = GetPlayerVisualColor
@@ -490,7 +519,7 @@ local function cIG(c)
 	local bg = I_n("BillboardGui")
 	bg.Name = "JHInfo"
 	bg.AlwaysOnTop = true
-	bg.Size = UDim2.new(0, 200, 0, 50)
+	bg.Size = UDim2.new(0, 180, 0, 36)
 	bg.Adornee = c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
 	bg.StudsOffset = V_n(0, 3.5, 0)
 
@@ -553,7 +582,10 @@ local function UnS()
 		local c = LP.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		local r = c and c:FindFirstChild("HumanoidRootPart")
-		if h then h.AutoRotate = true end
+		if h then
+			h.AutoRotate = true
+			h.PlatformStand = false
+		end
 		if r then r.AssemblyAngularVelocity = V_z end
 		local t = c and (c:FindFirstChild("Torso") or c:FindFirstChild("LowerTorso"))
 		local rJ = r and r:FindFirstChild("RootJoint") or (t and t:FindFirstChild("Root"))
@@ -566,7 +598,6 @@ local function UnS()
 				if pt:IsA("BasePart") then pt.CanCollide = true end
 			end
 		end
-		Workspace.FallenPartsDestroyHeight = -500
 	end)
 end
 
@@ -605,8 +636,10 @@ t_s(function()
 		end
 
 		local pA = Players:GetPlayers()
-		local eE = Set.Visuals and Set.Visuals.ESPEnabled
-		local iE = Set.Visuals and Set.Visuals.ESPInfoEnabled
+		local vis = Set.Visuals or {}
+		local showHP = (vis.ESPShowHP == true)
+		local showDist = (vis.ESPShowDist == true)
+		local anyInfo = showHP or showDist
 		local mC = LP.Character
 		local mH = mC and mC:FindFirstChild("HumanoidRootPart")
 
@@ -619,7 +652,9 @@ t_s(function()
 					local hum = c:FindFirstChildOfClass("Humanoid")
 					if hum and hum.Health > 0 then isAlive = true end
 
-					if eE and isAlive then
+					local espEnabled, espColor = GetPlayerESPState(p)
+
+					if espEnabled and isAlive then
 						local h = HlC[p]
 						if not h or h.Parent ~= c then
 							h = c:FindFirstChild("JHESP") or I_n("Highlight")
@@ -629,7 +664,6 @@ t_s(function()
 							h.Parent = c
 							HlC[p] = h
 						end
-						local espColor = GetPlayerVisualColor(p, false)
 						h.FillColor = espColor
 						h.OutlineColor = espColor
 						h.Enabled = true
@@ -638,7 +672,7 @@ t_s(function()
 						if h then pcall(function() h:Destroy() end) HlC[p] = nil end
 					end
 
-					if iE and isAlive then
+					if anyInfo and isAlive then
 						local l = IfC[p]
 						if not l or l.Parent == nil or l.Parent.Parent ~= c then
 							pcall(function() if c:FindFirstChild("JHInfo") then c.JHInfo:Destroy() end end)
@@ -646,13 +680,21 @@ t_s(function()
 							IfC[p] = l
 						end
 						local h, r = c:FindFirstChildOfClass("Humanoid"), c:FindFirstChild("HumanoidRootPart")
-						if h and r and mH then
-							local hp, mHp, dt, cW = m_ro(h.Health), m_ro(h.MaxHealth), m_ro((r.Position - mH.Position).Magnitude), "Bare Hands"
-							local tl = c:FindFirstChildOfClass("Tool")
-							if tl then cW = tl.Name end
-							l.Text = string.format("[HP: %d/%d]\n[DIST: %d studs]\n[WEAPON: %s]", hp, mHp, dt, cW)
-							l.TextColor3 = GetPlayerVisualColor(p, true)
-							l.Visible = true
+						if h and r then
+							local infoParts = {}
+							if showHP then
+								t_i(infoParts, string.format("[HP: %d/%d]", m_ro(h.Health), m_ro(h.MaxHealth)))
+							end
+							if showDist and mH then
+								t_i(infoParts, string.format("[DIST: %d studs]", m_ro((r.Position - mH.Position).Magnitude)))
+							end
+							if #infoParts > 0 then
+								l.Text = table.concat(infoParts, "\n")
+								l.TextColor3 = espColor
+								l.Visible = true
+							else
+								l.Visible = false
+							end
 						end
 					else
 						local l = IfC[p]
@@ -698,20 +740,25 @@ rSC = RunService.RenderStepped:Connect(function()
 			if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
 				local hum = p.Character:FindFirstChildOfClass("Humanoid")
 				if hum and hum.Health > 0 then
-					local hrp = p.Character.HumanoidRootPart
-					local screenPos, onScreen = cC:WorldToViewportPoint(hrp.Position)
-					if onScreen then
-						local line = Tracers[p]
-						if not line then
-							line = Drawing.new("Line")
-							line.Thickness = 1.5
-							line.Transparency = 0.7
-							Tracers[p] = line
+					local espEnabled, espColor = GetPlayerESPState(p)
+					if espEnabled then
+						local hrp = p.Character.HumanoidRootPart
+						local screenPos, onScreen = cC:WorldToViewportPoint(hrp.Position)
+						if onScreen then
+							local line = Tracers[p]
+							if not line then
+								line = Drawing.new("Line")
+								line.Thickness = 1.5
+								line.Transparency = 0.7
+								Tracers[p] = line
+							end
+							line.Color = espColor
+							line.From = startPos
+							line.To = Vector2.new(screenPos.X, screenPos.Y)
+							line.Visible = true
+						elseif Tracers[p] then
+							Tracers[p].Visible = false
 						end
-						line.Color = GetPlayerVisualColor(p, false)
-						line.From = startPos
-						line.To = Vector2.new(screenPos.X, screenPos.Y)
-						line.Visible = true
 					elseif Tracers[p] then
 						Tracers[p].Visible = false
 					end
@@ -735,7 +782,6 @@ rSC = RunService.RenderStepped:Connect(function()
 	end
 
 	if mC and mC:FindFirstChild("HumanoidRootPart") and mC:FindFirstChildOfClass("Humanoid") then
-		local h = mC:FindFirstChildOfClass("Humanoid")
 		if lTC and lTC.Parent then
 			local lH = lTC:FindFirstChildOfClass("Humanoid")
 			if lH and lH.Health <= 0 then
@@ -743,20 +789,6 @@ rSC = RunService.RenderStepped:Connect(function()
 				lTC = nil
 				t_s(function() pcall(cKN, dN) end)
 			end
-		end
-
-		if Set.Movement and Set.Movement.AntiVoid and h.Health > 0 then
-			pcall(function()
-				if Workspace.FallenPartsDestroyHeight ~= -2000000 then
-					Workspace.FallenPartsDestroyHeight = -2000000
-				end
-			end)
-		elseif Set.Movement and not Set.Movement.AntiVoid and h.Health > 0 then
-			pcall(function()
-				if Workspace.FallenPartsDestroyHeight ~= -500 then
-					Workspace.FallenPartsDestroyHeight = -500
-				end
-			end)
 		end
 
 		if Set.Movement and Set.Movement.NoclipEnabled then
