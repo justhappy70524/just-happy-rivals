@@ -2,7 +2,6 @@ local Ctx = _G.JH_Ctx or {}
 _G.JH_Ctx = Ctx
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
@@ -120,6 +119,14 @@ local function LdC()
 			if w.Melee and not t_f(w.Melee, Set.Combat.WeaponSlot3) then Set.Combat.WeaponSlot3 = "Fists" end
 			if w.Utility and not t_f(w.Utility, Set.Combat.WeaponSlot4) then Set.Combat.WeaponSlot4 = "Grenade" end
 			if not Set.Visuals.Language then Set.Visuals.Language = "KO" end
+			if Set.Visuals.ESPTeamEnabled == nil then Set.Visuals.ESPTeamEnabled = true end
+			if not Set.Visuals.ESPTeamColor then Set.Visuals.ESPTeamColor = "Blue" end
+			if Set.Visuals.ESPEnemyEnabled == nil then Set.Visuals.ESPEnemyEnabled = true end
+			if not Set.Visuals.ESPEnemyColor then Set.Visuals.ESPEnemyColor = "Red" end
+			if Set.Visuals.ESPLobbyEnabled == nil then Set.Visuals.ESPLobbyEnabled = true end
+			if not Set.Visuals.ESPLobbyColor then Set.Visuals.ESPLobbyColor = "Black" end
+			if Set.Visuals.ESPShowHP == nil then Set.Visuals.ESPShowHP = false end
+			if Set.Visuals.ESPShowDist == nil then Set.Visuals.ESPShowDist = false end
 			if not Set.Teleport.MultiTPSpeed then Set.Teleport.MultiTPSpeed = 5 end
 			if Set.Teleport.HemiShootDelay == nil then Set.Teleport.HemiShootDelay = 0.5 end
 			if Set.Teleport.HemiAutoShoot == nil then Set.Teleport.HemiAutoShoot = true end
@@ -695,7 +702,7 @@ end
 local function ACB(parent, key, options, defaultVal, onChanged)
 	local f = MkC(parent, 40)
 	local l = I_n("TextLabel")
-	l.Size = UDim2.new(0.5, 0, 1, 0)
+	l.Size = UDim2.new(0.55, 0, 1, 0)
 	l.Position = UDim2.new(0, 12, 0, 0)
 	l.BackgroundTransparency = 1
 	l.Text = key
@@ -731,7 +738,9 @@ local function ACB(parent, key, options, defaultVal, onChanged)
 end
 
 local Wep = Ctx.Weapons or {}
-ATg(cPnl, "TeamCheck", Set.Combat.TeamCheck, function(v) Set.Combat.TeamCheck = v end)
+local EspCols = Ctx.ESPColorOptions or { "Red", "Green", "Blue", "Yellow", "Cyan", "Purple", "White", "Black" }
+
+-- Combat (TeamCheck 삭제됨)
 ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, Set.Combat.TargetPart, function(v) Set.Combat.TargetPart = v end)
 for i = 1, 10 do
 	ATB(cPnl, "Whitelist", Set.Combat.Whitelist[i] or "", function(v) Set.Combat.Whitelist[i] = v end, true, i)
@@ -745,14 +754,11 @@ ACB(cPnl, "Slot2", Wep.Secondary or { "Handgun", "None" }, Set.Combat.WeaponSlot
 ACB(cPnl, "Slot3", Wep.Melee or { "Fists", "None" }, Set.Combat.WeaponSlot3, function(v) Set.Combat.WeaponSlot3 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
 ACB(cPnl, "Slot4", Wep.Utility or { "Grenade", "None" }, Set.Combat.WeaponSlot4, function(v) Set.Combat.WeaponSlot4 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
 
+-- Movement (AntiVoid 및 BodySpin 삭제됨, 안티에임 PoseEnabled/PoseMode/PoseSpeed 유지)
 ATg(mPnl, "Noclip", Set.Movement.NoclipEnabled, function(v) Set.Movement.NoclipEnabled = v end)
-ATg(mPnl, "AntiVoid", Set.Movement.AntiVoid, function(v) Set.Movement.AntiVoid = v end)
 ATg(mPnl, "AutoRespawn", Set.Movement.AutoRespawn, function(v) Set.Movement.AutoRespawn = v end)
 ATg(mPnl, "AutoWeaponSwitch", Set.Movement.AutoWeaponSwitch, function(v) Set.Movement.AutoWeaponSwitch = v end)
 ACB(mPnl, "WeaponSwitchSlot", { "1", "2", "3", "4" }, Set.Movement.WeaponSlotIndex, function(v) Set.Movement.WeaponSlotIndex = v end)
-ATg(mPnl, "BodySpin", Set.Movement.BodySpin, function(v) Set.Movement.BodySpin = v end)
-ASlWithInput(mPnl, "BodySpinSpeed", 1, 50, Set.Movement.BodySpinSpeed, function(v) Set.Movement.BodySpinSpeed = v end, 1)
-ACB(mPnl, "BodySpinDir", { "Right", "Left" }, Set.Movement.BodySpinDir, function(v) Set.Movement.BodySpinDir = v end)
 ATg(mPnl, "PoseEnabled", Set.Movement.PoseEnabled, function(v) Set.Movement.PoseEnabled = v end)
 ACB(mPnl, "PoseMode", { "Flip", "LieUp", "SpinY" }, Set.Movement.PoseMode, function(v) Set.Movement.PoseMode = v end)
 ASlWithInput(mPnl, "PoseSpeed", 0.1, 10, Set.Movement.PoseSpeed, function(v) Set.Movement.PoseSpeed = v end, 0.1)
@@ -762,6 +768,7 @@ ATg(mPnl, "AutoJoin", Set.Matchmaking.AutoJoin, function(v)
 end)
 ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경쟁 2v2", "경쟁 3v3" }, Set.Matchmaking.Mode, function(v) Set.Matchmaking.Mode = v end)
 
+-- Teleport
 ATB(tPnl, "TargetName", Set.Teleport.TargetPlayerName, function(v) Set.Teleport.TargetPlayerName = v end)
 AAB(tPnl, "ImmediateTP", function() if Ctx.ImmediateTP then Ctx.ImmediateTP() end end)
 ATg(tPnl, "LoopTP", Set.Teleport.LoopTPTo, function(v) Set.Teleport.LoopTPTo = v end)
@@ -786,11 +793,20 @@ ASlWithInput(tPnl, "HemiCenter", 100, 5000, Set.Teleport.HemiCenterY, function(v
 ATg(tPnl, "MultiTP", Set.Teleport.MultiTPEnabled, function(v) Set.Teleport.MultiTPEnabled = v end)
 ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, Set.Teleport.MultiTPSpeed, function(v) Set.Teleport.MultiTPSpeed = v end, 1)
 
+-- Visuals (팀/적/로비 ESP 토글+색상, 체력/거리 분리)
 ATg(vPnl, "ESP", Set.Visuals.ESPEnabled, function(v) Set.Visuals.ESPEnabled = v end)
-ATg(vPnl, "ESPInfo", Set.Visuals.ESPInfoEnabled, function(v) Set.Visuals.ESPInfoEnabled = v end)
+ATg(vPnl, "ESPTeam", Set.Visuals.ESPTeamEnabled, function(v) Set.Visuals.ESPTeamEnabled = v end)
+ACB(vPnl, "ESPTeamColor", EspCols, Set.Visuals.ESPTeamColor, function(v) Set.Visuals.ESPTeamColor = v end)
+ATg(vPnl, "ESPEnemy", Set.Visuals.ESPEnemyEnabled, function(v) Set.Visuals.ESPEnemyEnabled = v end)
+ACB(vPnl, "ESPEnemyColor", EspCols, Set.Visuals.ESPEnemyColor, function(v) Set.Visuals.ESPEnemyColor = v end)
+ATg(vPnl, "ESPLobby", Set.Visuals.ESPLobbyEnabled, function(v) Set.Visuals.ESPLobbyEnabled = v end)
+ACB(vPnl, "ESPLobbyColor", EspCols, Set.Visuals.ESPLobbyColor, function(v) Set.Visuals.ESPLobbyColor = v end)
+ATg(vPnl, "ESPShowHP", Set.Visuals.ESPShowHP, function(v) Set.Visuals.ESPShowHP = v end)
+ATg(vPnl, "ESPShowDist", Set.Visuals.ESPShowDist, function(v) Set.Visuals.ESPShowDist = v end)
 ATg(vPnl, "Crosshair", Set.Visuals.CrosshairEnabled, function(v) Set.Visuals.CrosshairEnabled = v end)
 ASlWithInput(vPnl, "CrosshairSp", 1, 20, Set.Visuals.CrosshairSpeed, function(v) Set.Visuals.CrosshairSpeed = v end, 1)
 
+-- Config
 local cBF = I_n("Frame")
 cBF.Size = UDim2.new(1, 0, 0, 40)
 cBF.BackgroundTransparency = 1
