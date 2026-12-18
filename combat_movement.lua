@@ -22,6 +22,7 @@ local lastLobbyNotifyState = nil
 local simAngle = 0
 local lastPoseClock = os.clock()
 local origAutoRotate = nil
+local wasPoseActive = false
 
 local function IsScriptUnloaded()
 	return (not Set) or (Set.Unloaded == true) or (Ctx.Token and _G.JustHappyCurrentToken ~= Ctx.Token)
@@ -240,16 +241,32 @@ local function RestorePoseCharacter(hum, hrp)
 		end
 		if hrp then
 			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.AssemblyLinearVelocity = Vector3.zero
 		end
 	end)
 end
 
--- 안티에임 (FLIP / LIE_UP / SPIN_Y)
+-- 안티에임 (FLIP / LIE_UP / SPIN_Y) - 단일 RenderStepped 루프로 잔떨림 완화
 local function ApplyAntiAimPose()
-	if IsScriptUnloaded() then return end
+	if IsScriptUnloaded() then
+		if wasPoseActive then
+			wasPoseActive = false
+			local _, hum, hrp = GetCharParts()
+			RestorePoseCharacter(hum, hrp)
+		end
+		return
+	end
+
 	local mv = Set and Set.Movement
-	if not mv or not mv.PoseEnabled then
+	local active = (mv and mv.PoseEnabled == true)
+
+	if not active then
 		lastPoseClock = os.clock()
+		if wasPoseActive then
+			wasPoseActive = false
+			local _, hum, hrp = GetCharParts()
+			RestorePoseCharacter(hum, hrp)
+		end
 		return
 	end
 
@@ -264,20 +281,22 @@ local function ApplyAntiAimPose()
 	if not hum or not hrp then return end
 
 	SaveOriginals(hum)
+	wasPoseActive = true
 
-	local mode = tostring(mv.PoseMode or "Flip")
+	local mode = string.upper(tostring(mv.PoseMode or "FLIP"))
 	pcall(function()
 		hum.AutoRotate = false
 		hum.PlatformStand = true
 
-		local curPos = hrp.CFrame.Position
+		local curPos = hrp.Position
 		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.AssemblyLinearVelocity = Vector3.zero
 
-		if mode == "Flip" or mode == "FLIP" then
+		if mode == "FLIP" then
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
-		elseif mode == "LieUp" or mode == "LIE_UP" then
+		elseif mode == "LIEUP" or mode == "LIE_UP" then
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(math.pi * 0.5, 0, 0)
-		elseif mode == "SpinY" or mode == "SPIN_Y" then
+		elseif mode == "SPINY" or mode == "SPIN_Y" then
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, simAngle, 0)
 		else
 			hrp.CFrame = CFrame.new(curPos) * CFrame.Angles(0, 0, math.pi)
@@ -285,7 +304,6 @@ local function ApplyAntiAimPose()
 	end)
 end
 
-t_i(Conns, RunService.Stepped:Connect(ApplyAntiAimPose))
 t_i(Conns, RunService.RenderStepped:Connect(ApplyAntiAimPose))
 
 -- 오토 리스폰 (사망 시 스페이스바 연타)
@@ -366,6 +384,7 @@ end))
 t_i(Conns, LP.CharacterAdded:Connect(function()
 	if IsScriptUnloaded() then return end
 	origAutoRotate = nil
+	wasPoseActive = false
 	lastLobbyNotifyState = nil
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
