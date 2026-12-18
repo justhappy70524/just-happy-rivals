@@ -7,7 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local LP = Players.LocalPlayer
-local m_s, m_c, m_pi, m_r = math.sin, math.cos, math.pi, math.random
+local m_s, m_c, m_pi, m_r, m_atan2 = math.sin, math.cos, math.pi, math.random, math.atan2
 local C_n, C_a = CFrame.new, CFrame.Angles
 local V_n, V_z = Vector3.new, Vector3.zero
 local s_l = string.lower
@@ -30,6 +30,30 @@ Ctx.PhaseRemaining = 0
 local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
+
+local function GetFireBtnCode(setObj)
+	if Ctx.GetFireMouseButtonCode then
+		local ok, code = pcall(Ctx.GetFireMouseButtonCode)
+		if ok and (code == 0 or code == 1) then
+			return code
+		end
+	end
+	local btn = (setObj and setObj.Combat and setObj.Combat.FireMouseButton) or "Left"
+	return (tostring(btn) == "Right") and 1 or 0
+end
+
+-- 캐릭터 자체를 대상 HRP가 바라보는 방향(수평 요 회전)과 일치시킴
+local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
+	if targetHrp and targetHrp.Parent then
+		local look = targetHrp.CFrame.LookVector
+		local flat = V_n(look.X, 0, look.Z)
+		if flat.Magnitude > 1e-4 then
+			local yaw = m_atan2(-flat.X, -flat.Z)
+			return C_n(pos) * C_a(0, yaw, 0)
+		end
+	end
+	return C_n(pos) * C_a(0, fallbackYaw or 0, 0)
+end
 
 local function IsScriptUnloaded(Set)
 	local s = Set or GetSet()
@@ -282,16 +306,29 @@ local function TT()
 		cTP = tP
 		mH.AssemblyLinearVelocity = V_z
 		mH.AssemblyAngularVelocity = V_z
+		local matchDir = (Set.Teleport.MatchTargetDir == true)
+
 		if Set.Teleport.OrbitTP then
 			local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
 			local rd, hg = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
 			local fP = tP.Position + V_n(m_c(oS) * rd, hg, m_s(oS) * rd)
-			mH.CFrame = C_n(fP, tP.Position)
+			if matchDir then
+				mH.CFrame = GetCharacterYawCFrame(fP, tP, 0)
+			else
+				mH.CFrame = C_n(fP, tP.Position)
+			end
 		else
-			local cC = Workspace.CurrentCamera
-			if cC then
-				local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-				mH.CFrame = C_n(tP.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+			if matchDir then
+				local baseCF = GetCharacterYawCFrame(tP.Position, tP, 0)
+				mH.CFrame = baseCF * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+			else
+				local cC = Workspace.CurrentCamera
+				local camYaw = 0
+				if cC then
+					local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+					camYaw = cY
+				end
+				mH.CFrame = C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
 			end
 		end
 	else
@@ -381,13 +418,18 @@ t_s(function()
 								local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
 
 								local lookCFrame = C_n(combinedPos, tHd.Position)
-								mH.CFrame = lookCFrame
+								if curSet.Teleport.MatchTargetDir == true then
+									mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
+								else
+									mH.CFrame = lookCFrame
+								end
 								if cC then cC.CFrame = lookCFrame end
 
 								if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
-									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+									local btnCode = GetFireBtnCode(curSet)
+									VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
 									t_w(0.01)
-									VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+									VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
 								end
 							end)
 						end
@@ -428,7 +470,11 @@ t_s(function()
 										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
 										local dSP = anchorHrp.Position + V_n(hX, hY, hZ)
 										mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-										mH.CFrame = C_n(dSP, anchorHrp.Position)
+										if curSet.Teleport.MatchTargetDir == true then
+											mH.CFrame = GetCharacterYawCFrame(dSP, anchorHrp, 0)
+										else
+											mH.CFrame = C_n(dSP, anchorHrp.Position)
+										end
 										if cC then cC.CFrame = C_n(dSP, anchorHrp.Position) end
 									end
 								end)
@@ -484,12 +530,17 @@ t_s(function()
 							if tH then
 								mH.AssemblyLinearVelocity = V_z
 								mH.AssemblyAngularVelocity = V_z
-								local cC = Workspace.CurrentCamera
-								if cC then
-									local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-									mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+								if Set.Teleport.MatchTargetDir == true then
+									local baseCF = GetCharacterYawCFrame(tH.Position, tH, 0)
+									mH.CFrame = baseCF * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
 								else
-									mH.CFrame = C_n(tH.Position) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									local cC = Workspace.CurrentCamera
+									if cC then
+										local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+										mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									else
+										mH.CFrame = C_n(tH.Position) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									end
 								end
 							end
 							if #tgs > 1 then
