@@ -42,6 +42,14 @@ local function GetFireBtnCode(setObj)
 	return (tostring(btn) == "Right") and 1 or 0
 end
 
+local function GetFacingMode(setObj)
+	local mode = setObj and setObj.Teleport and setObj.Teleport.FacingMode
+	if mode == "LookAt" or mode == "MatchDir" then
+		return mode
+	end
+	return "None"
+end
+
 -- 캐릭터 자체를 대상 HRP가 바라보는 방향(수평 요 회전)과 일치시킴
 local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
 	if targetHrp and targetHrp.Parent then
@@ -53,6 +61,16 @@ local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
 		end
 	end
 	return C_n(pos) * C_a(0, fallbackYaw or 0, 0)
+end
+
+-- 대상의 위치를 수평으로 바라보는 CFrame 반환
+local function GetLookAtYawCFrame(pos, targetPos)
+	local diff = targetPos - pos
+	local flat = V_n(diff.X, 0, diff.Z)
+	if flat.Magnitude > 1e-4 then
+		return C_n(pos, V_n(targetPos.X, pos.Y, targetPos.Z))
+	end
+	return C_n(pos)
 end
 
 local function IsScriptUnloaded(Set)
@@ -306,21 +324,34 @@ local function TT()
 		cTP = tP
 		mH.AssemblyLinearVelocity = V_z
 		mH.AssemblyAngularVelocity = V_z
-		local matchDir = (Set.Teleport.MatchTargetDir == true)
+		local facingMode = GetFacingMode(Set)
 
 		if Set.Teleport.OrbitTP then
 			local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
 			local rd, hg = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
 			local fP = tP.Position + V_n(m_c(oS) * rd, hg, m_s(oS) * rd)
-			if matchDir then
+			if facingMode == "MatchDir" then
 				mH.CFrame = GetCharacterYawCFrame(fP, tP, 0)
+			elseif facingMode == "LookAt" then
+				mH.CFrame = GetLookAtYawCFrame(fP, tP.Position)
 			else
-				mH.CFrame = C_n(fP, tP.Position)
+				local _, curY, _ = mH.CFrame:ToOrientation()
+				mH.CFrame = C_n(fP) * C_a(0, curY, 0)
 			end
 		else
-			if matchDir then
+			local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+			if facingMode == "MatchDir" then
 				local baseCF = GetCharacterYawCFrame(tP.Position, tP, 0)
-				mH.CFrame = baseCF * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+				mH.CFrame = baseCF * C_n(offsetVec)
+			elseif facingMode == "LookAt" then
+				local cC = Workspace.CurrentCamera
+				local camYaw = 0
+				if cC then
+					local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+					camYaw = cY
+				end
+				local targetPos = (C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
+				mH.CFrame = GetLookAtYawCFrame(targetPos, tP.Position)
 			else
 				local cC = Workspace.CurrentCamera
 				local camYaw = 0
@@ -328,7 +359,7 @@ local function TT()
 					local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
 					camYaw = cY
 				end
-				mH.CFrame = C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+				mH.CFrame = C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)
 			end
 		end
 	else
@@ -374,78 +405,88 @@ t_s(function()
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
 					local rd = tonumber(Set.Teleport.HemiRadius) or 5000
 					local cY = tonumber(Set.Teleport.HemiCenterY) or 400
+					local attackDuration = math.max(0, tonumber(Set.Teleport.HemiAttackTime) or 0)
+					local voidDuration = math.max(0, tonumber(Set.Teleport.HemiVoidTime) or 0)
 
-					-- [공격 구간]
-					Ctx.IsAttackingTarget = true
-					Ctx.IsInVoidPhase = false
-					Ctx.PhaseLabel = "공격중"
-					Notify(string.format("[히트앤런:공격중] %s", tPlr.Name), Color3.fromRGB(120, 255, 160))
-
-					local attackStart = o_c()
-					local attackDuration = tonumber(Set.Teleport.HemiAttackTime) or 1.2
-					local shootDelay = tonumber(Set.Teleport.HemiShootDelay) or 0.05
-					local offsetVal = tonumber(Set.Teleport.HemiOffsetDist) or 0.5
-
-					while true do
-						local curSet = GetSet()
-						if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
-							ResetHemiState("오프")
-							break
-						end
-						if not InMatch() or not IsValidEnemy(tPlr, mH) or ShouldDropCurrentTarget(tPlr, mH) then
-							CurrentTargetPlayer = nil
-							break
-						end
-						local elapsed = o_c() - attackStart
-						local rem = math.max(0, attackDuration - elapsed)
-						Ctx.PhaseRemaining = rem
-						if elapsed >= attackDuration then break end
-
-						local curHrp = tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")
-						local humCheck = tPlr.Character and tPlr.Character:FindFirstChildOfClass("Humanoid")
-						if not curHrp or not humCheck or humCheck.Health <= 0 then
-							CurrentTargetPlayer = nil
-							break
-						end
-						tH = curHrp
-						tHd = tPlr.Character:FindFirstChild(partName) or tPlr.Character:FindFirstChild("Head") or tH
-
-						if not Ctx.IsPickingUpDrop then
-							pcall(function()
-								mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-								local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
-								local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
-								local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
-
-								local lookCFrame = C_n(combinedPos, tHd.Position)
-								if curSet.Teleport.MatchTargetDir == true then
-									mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
-								else
-									mH.CFrame = lookCFrame
-								end
-								if cC then cC.CFrame = lookCFrame end
-
-								if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
-									local btnCode = GetFireBtnCode(curSet)
-									VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
-									t_w(0.01)
-									VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
-								end
-							end)
-						end
+					-- 둘 다 0초일 경우 프리징 방지용 짧은 대기
+					if attackDuration <= 0 and voidDuration <= 0 then
 						t_w(0.02)
 					end
 
-					if IsHemiEnabled(GetSet()) and InMatch() and IsValidEnemy(tPlr, mH) then
-						-- [허공 구간]
+					-- [공격 구간] (0초면 스킵)
+					if attackDuration > 0 then
+						Ctx.IsAttackingTarget = true
+						Ctx.IsInVoidPhase = false
+						Ctx.PhaseLabel = "공격중"
+						Notify(string.format("[히트앤런:공격중] %s", tPlr.Name), Color3.fromRGB(120, 255, 160))
+
+						local attackStart = o_c()
+						local shootDelay = math.max(0, tonumber(Set.Teleport.HemiShootDelay) or 0)
+						local offsetVal = tonumber(Set.Teleport.HemiOffsetDist) or 0.5
+
+						while true do
+							local curSet = GetSet()
+							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
+								ResetHemiState("오프")
+								break
+							end
+							if not InMatch() or not IsValidEnemy(tPlr, mH) or ShouldDropCurrentTarget(tPlr, mH) then
+								CurrentTargetPlayer = nil
+								break
+							end
+							local curAtkDur = math.max(0, tonumber(curSet.Teleport.HemiAttackTime) or 0)
+							local elapsed = o_c() - attackStart
+							local rem = math.max(0, curAtkDur - elapsed)
+							Ctx.PhaseRemaining = rem
+							if elapsed >= curAtkDur then break end
+
+							local curHrp = tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")
+							local humCheck = tPlr.Character and tPlr.Character:FindFirstChildOfClass("Humanoid")
+							if not curHrp or not humCheck or humCheck.Health <= 0 then
+								CurrentTargetPlayer = nil
+								break
+							end
+							tH = curHrp
+							tHd = tPlr.Character:FindFirstChild(partName) or tPlr.Character:FindFirstChild("Head") or tH
+
+							if not Ctx.IsPickingUpDrop then
+								pcall(function()
+									mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
+									local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
+									local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
+									local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
+
+									local lookCFrame = C_n(combinedPos, tHd.Position)
+									local facingMode = GetFacingMode(curSet)
+									if facingMode == "MatchDir" then
+										mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
+									elseif facingMode == "LookAt" then
+										mH.CFrame = GetLookAtYawCFrame(combinedPos, tHd.Position)
+									else
+										mH.CFrame = lookCFrame
+									end
+									if cC then cC.CFrame = lookCFrame end
+
+									if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
+										local btnCode = GetFireBtnCode(curSet)
+										VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
+										t_w(0.01)
+										VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
+									end
+								end)
+							end
+							t_w(0.02)
+						end
+					end
+
+					-- [허공 구간] (0초면 스킵)
+					if voidDuration > 0 and IsHemiEnabled(GetSet()) and InMatch() and IsValidEnemy(tPlr, mH) then
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
 						Ctx.PhaseLabel = "허공"
 						Notify("[히트앤런:허공] 위치 전환 중", Color3.fromRGB(140, 210, 255))
 
 						local voidStart = o_c()
-						local voidDuration = tonumber(Set.Teleport.HemiVoidTime) or 1.0
-						local voidSpeed = tonumber(Set.Teleport.VoidSpinSpeed) or 7
 
 						while true do
 							local curSet = GetSet()
@@ -458,28 +499,37 @@ t_s(function()
 								ResetHemiState("대기")
 								break
 							end
+							local curVoidDur = math.max(0, tonumber(curSet.Teleport.HemiVoidTime) or 0)
 							local elapsed = o_c() - voidStart
-							local rem = math.max(0, voidDuration - elapsed)
+							local rem = math.max(0, curVoidDur - elapsed)
 							Ctx.PhaseRemaining = rem
-							if elapsed >= voidDuration then break end
+							if elapsed >= curVoidDur then break end
 							if not Ctx.IsPickingUpDrop then
 								pcall(function()
 									local anchorHrp = (tPlr and tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")) or tH
 									if anchorHrp and anchorHrp.Parent then
+										local curRd = tonumber(curSet.Teleport.HemiRadius) or rd
+										local curCY = tonumber(curSet.Teleport.HemiCenterY) or cY
+										local curSpd = math.max(0.01, tonumber(curSet.Teleport.VoidSpinSpeed) or 7)
 										local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
-										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * rd, m_s(pAngle) * rd + cY, m_s(tAngle) * m_c(pAngle) * rd
+										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * curRd, m_s(pAngle) * curRd + curCY, m_s(tAngle) * m_c(pAngle) * curRd
 										local dSP = anchorHrp.Position + V_n(hX, hY, hZ)
 										mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-										if curSet.Teleport.MatchTargetDir == true then
+										local facingMode = GetFacingMode(curSet)
+										if facingMode == "MatchDir" then
 											mH.CFrame = GetCharacterYawCFrame(dSP, anchorHrp, 0)
+										elseif facingMode == "LookAt" then
+											mH.CFrame = GetLookAtYawCFrame(dSP, anchorHrp.Position)
 										else
 											mH.CFrame = C_n(dSP, anchorHrp.Position)
 										end
 										if cC then cC.CFrame = C_n(dSP, anchorHrp.Position) end
+										t_w(1 / math.max(1, curSpd * 10))
 									end
 								end)
+							else
+								t_w(0.02)
 							end
-							t_w(1 / math.max(1, voidSpeed * 10))
 						end
 					end
 
@@ -530,16 +580,27 @@ t_s(function()
 							if tH then
 								mH.AssemblyLinearVelocity = V_z
 								mH.AssemblyAngularVelocity = V_z
-								if Set.Teleport.MatchTargetDir == true then
+								local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+								local facingMode = GetFacingMode(Set)
+								if facingMode == "MatchDir" then
 									local baseCF = GetCharacterYawCFrame(tH.Position, tH, 0)
-									mH.CFrame = baseCF * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									mH.CFrame = baseCF * C_n(offsetVec)
+								elseif facingMode == "LookAt" then
+									local cC = Workspace.CurrentCamera
+									local camYaw = 0
+									if cC then
+										local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+										camYaw = cY
+									end
+									local targetPos = (C_n(tH.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
+									mH.CFrame = GetLookAtYawCFrame(targetPos, tH.Position)
 								else
 									local cC = Workspace.CurrentCamera
 									if cC then
 										local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-										mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+										mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(offsetVec)
 									else
-										mH.CFrame = C_n(tH.Position) * C_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+										mH.CFrame = C_n(tH.Position) * C_n(offsetVec)
 									end
 								end
 							end
