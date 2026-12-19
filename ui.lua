@@ -114,7 +114,7 @@ local function LdC()
 				Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
 			end
 			if not Set.Combat.FireMouseButton then Set.Combat.FireMouseButton = "Left" end
-			if Set.Teleport.MatchTargetDir == nil then Set.Teleport.MatchTargetDir = false end
+			if not Set.Teleport.FacingMode then Set.Teleport.FacingMode = "None" end
 			local w = Ctx.Weapons or {}
 			if w.Primary and not t_f(w.Primary, Set.Combat.WeaponSlot1) then Set.Combat.WeaponSlot1 = "Assault Rifle" end
 			if w.Secondary and not t_f(w.Secondary, Set.Combat.WeaponSlot2) then Set.Combat.WeaponSlot2 = "Handgun" end
@@ -445,23 +445,24 @@ local function ATg(parent, key, defaultVal, onChanged)
 	return tb
 end
 
-local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step)
+local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step, allowUnclampedInput)
 	step = step or 1
 	local f = MkC(parent, 55)
 	local l = I_n("TextLabel")
-	l.Size = UDim2.new(0.5, 0, 0, 25)
+	l.Size = UDim2.new(0.7, 0, 0, 25)
 	l.Position = UDim2.new(0, 12, 0, 5)
 	l.BackgroundTransparency = 1
 	l.Text = key
 	l.TextColor3 = Color3.fromRGB(220, 220, 220)
-	l.TextSize = 14
+	l.TextSize = 13
 	l.Font = Enum.Font.SourceSansBold
 	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Parent = f
 
 	local vBox = I_n("TextBox")
-	vBox.Size = UDim2.new(0, 70, 0, 24)
-	vBox.Position = UDim2.new(1, -82, 0, 5)
+	vBox.Size = UDim2.new(0, 80, 0, 24)
+	vBox.Position = UDim2.new(1, -92, 0, 5)
 	vBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 	vBox.Text = tostring(defaultV)
 	vBox.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -488,15 +489,15 @@ local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step)
 	t_i(ThemeElements.Sliders, sf)
 	t_i(UI_Texts, { object = l, key = key })
 
-	local kb = I_n("Frame")
-	kb.Size = UDim2.new(0, 14, 0, 14)
-	kb.Position = UDim2.new(1, -7, 0.5, -7)
-	kb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	kb.Parent = sf
-	I_n("UICorner", kb).CornerRadius = UDim.new(1, 0)
-
 	local dragging = false
-	local function UpdateVal(vl)
+	local function UpdateVal(vl, fromInput)
+		if fromInput and allowUnclampedInput then
+			local dt = m_cl((vl - minV) / (maxV - minV), 0, 1)
+			sf.Size = UDim2.new(dt, 0, 1, 0)
+			vBox.Text = tostring(vl)
+			onChanged(vl)
+			return
+		end
 		vl = m_cl(vl, minV, maxV)
 		vl = m_f(vl / step + 0.5) * step
 		if step < 1 then vl = tonumber(string.format("%.1f", vl)) end
@@ -508,7 +509,7 @@ local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step)
 
 	local function OnSlide(input)
 		local dt = m_cl((input.Position.X - sb.AbsolutePosition.X) / sb.AbsoluteSize.X, 0, 1)
-		UpdateVal(minV + ((maxV - minV) * dt))
+		UpdateVal(minV + ((maxV - minV) * dt), false)
 	end
 
 	t_i(Conns, sb.InputBegan:Connect(function(input)
@@ -530,7 +531,11 @@ local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step)
 	t_i(Conns, vBox.FocusLost:Connect(function()
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 		local num = tonumber(vBox.Text)
-		if num then UpdateVal(num) else vBox.Text = tostring(defaultV) end
+		if num ~= nil then
+			UpdateVal(num, true)
+		else
+			vBox.Text = tostring(defaultV)
+		end
 	end))
 end
 
@@ -709,9 +714,10 @@ local function ACB(parent, key, options, defaultVal, onChanged)
 	l.BackgroundTransparency = 1
 	l.Text = key
 	l.TextColor3 = Color3.fromRGB(220, 220, 220)
-	l.TextSize = 14
+	l.TextSize = 13
 	l.Font = Enum.Font.SourceSansBold
 	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Parent = f
 
 	local b = I_n("TextButton")
@@ -775,7 +781,7 @@ ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경�
 ATB(tPnl, "TargetName", Set.Teleport.TargetPlayerName, function(v) Set.Teleport.TargetPlayerName = v end)
 AAB(tPnl, "ImmediateTP", function() if Ctx.ImmediateTP then Ctx.ImmediateTP() end end)
 ATg(tPnl, "LoopTP", Set.Teleport.LoopTPTo, function(v) Set.Teleport.LoopTPTo = v end)
-ATg(tPnl, "MatchDir", Set.Teleport.MatchTargetDir, function(v) Set.Teleport.MatchTargetDir = v end)
+ACB(tPnl, "FacingMode", { "None", "LookAt", "MatchDir" }, Set.Teleport.FacingMode, function(v) Set.Teleport.FacingMode = v end)
 ATg(tPnl, "Orbit", Set.Teleport.OrbitTP, function(v) Set.Teleport.OrbitTP = v end)
 ASlWithInput(tPnl, "OrbitRad", 1, 30, Set.Teleport.OrbitRadius, function(v) Set.Teleport.OrbitRadius = v end, 1)
 ASlWithInput(tPnl, "OrbitH", -20, 50, Set.Teleport.OrbitHeight, function(v) Set.Teleport.OrbitHeight = v end, 1)
@@ -789,11 +795,11 @@ ATBTarget(tPnl, "HemiTarget", Set.Teleport.HemiTargetName, function(v) Set.Telep
 ASlWithInput(tPnl, "HemiOffset", -10, 10, Set.Teleport.HemiOffsetDist, function(v) Set.Teleport.HemiOffsetDist = v end, 0.1)
 ASlWithInput(tPnl, "HemiDelay", 0, 5, Set.Teleport.HemiShootDelay, function(v) Set.Teleport.HemiShootDelay = v end, 0.1)
 ATg(tPnl, "AutoShoot", Set.Teleport.HemiAutoShoot, function(v) Set.Teleport.HemiAutoShoot = v end)
-ASlWithInput(tPnl, "AttackTime", 0.1, 10, Set.Teleport.HemiAttackTime, function(v) Set.Teleport.HemiAttackTime = v end, 0.1)
-ASlWithInput(tPnl, "VoidTime", 0.1, 10, Set.Teleport.HemiVoidTime, function(v) Set.Teleport.HemiVoidTime = v end, 0.1)
-ASlWithInput(tPnl, "VoidSpeed", 1, 5000, Set.Teleport.VoidSpinSpeed, function(v) Set.Teleport.VoidSpinSpeed = v end, 1)
-ASlWithInput(tPnl, "HemiRad", 1000, 20000, Set.Teleport.HemiRadius, function(v) Set.Teleport.HemiRadius = v end, 100)
-ASlWithInput(tPnl, "HemiCenter", 100, 5000, Set.Teleport.HemiCenterY, function(v) Set.Teleport.HemiCenterY = v end, 50)
+ASlWithInput(tPnl, "AttackTime", 0, 10, Set.Teleport.HemiAttackTime, function(v) Set.Teleport.HemiAttackTime = v end, 0.1, true)
+ASlWithInput(tPnl, "VoidTime", 0, 10, Set.Teleport.HemiVoidTime, function(v) Set.Teleport.HemiVoidTime = v end, 0.1, true)
+ASlWithInput(tPnl, "VoidSpeed", 0, 10000, Set.Teleport.VoidSpinSpeed, function(v) Set.Teleport.VoidSpinSpeed = v end, 1, true)
+ASlWithInput(tPnl, "HemiRad", 0, 10000, Set.Teleport.HemiRadius, function(v) Set.Teleport.HemiRadius = v end, 10, true)
+ASlWithInput(tPnl, "HemiCenter", 0, 10000, Set.Teleport.HemiCenterY, function(v) Set.Teleport.HemiCenterY = v end, 10, true)
 ATg(tPnl, "MultiTP", Set.Teleport.MultiTPEnabled, function(v) Set.Teleport.MultiTPEnabled = v end)
 ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, Set.Teleport.MultiTPSpeed, function(v) Set.Teleport.MultiTPSpeed = v end, 1)
 
