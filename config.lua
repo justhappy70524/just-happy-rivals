@@ -27,6 +27,9 @@ Ctx.Lang = {
 	KO = {
 		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals", Config = "Config",
 		FireButton = "연속 사격 마우스 버튼 (좌/우)",
+		TargetPriority = "타겟 우선순위 (Closest / LowestHP)",
+		BackstabAssist = "칼찌(백스탭) 등 뒤 밀착 + 시점 동기화",
+		HitboxExpand = "로컬 타겟 히트박스 크기 배율 (1.0 = 기본)",
 		TargetPart = "히트앤런 타겟 부위 설정", Whitelist = "화이트리스트 유저 ",
 		AutoPick = "무기 자동 선택 활성화", Slot1 = "  └ 슬롯 1 (주무기)", Slot2 = "  └ 슬롯 2 (보조무기)", Slot3 = "  └ 슬롯 3 (근접무기)", Slot4 = "  └ 슬롯 4 (유틸리티)",
 		Noclip = "노클립 (벽 통과)", AutoJoin = "오토 매칭 (자동 게임 시작)", MatchMode = "  └ 매칭 모드 셀렉터",
@@ -47,13 +50,18 @@ Ctx.Lang = {
 		ESPEnemy = "  └ 적 ESP 표시", ESPEnemyColor = "  └ 적 ESP 색상",
 		ESPLobby = "  └ 로비(비교전) ESP 표시", ESPLobbyColor = "  └ 로비(비교전) ESP 색상",
 		ESPShowHP = "적 상세 정보: 체력 표시", ESPShowDist = "적 상세 정보: 거리 표시",
-		Crosshair = "화면 중앙 회전 조준점", CrosshairSp = "조준점 자전 속도", SaveSet = "현재 세팅 저장", LoadSet = "저장 파일 로드",
+		Crosshair = "화면 중앙 회전 조준점", CrosshairSp = "조준점 자전 속도",
+		PresetSlot = "컨피그 프리셋 슬롯 (Slot1/Slot2/Slot3)",
+		SaveSet = "현재 세팅 저장", LoadSet = "저장 파일 로드",
 		ProfileVis = "상단 프로필 바 활성화", ProfileX = "상단바 X 위치 조절", ProfileY = "상단바 Y 위치 조절",
 		ThemeColor = "전체 테마 색상 변경", AutoLoad = "서버 이동시 오토 로드", Unload = "스크립트 완전 종료 (Unload)", LangOpt = "언어 / Language"
 	},
 	EN = {
 		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals", Config = "Config",
 		FireButton = "Rapid Fire Mouse Button (Left/Right)",
+		TargetPriority = "Target Priority (Closest / LowestHP)",
+		BackstabAssist = "Backstab Back-Snap + Camera Sync",
+		HitboxExpand = "Local Target Hitbox Scale (1.0 = Default)",
 		TargetPart = "Hit & Run Target Part", Whitelist = "Whitelist User ",
 		AutoPick = "Auto Pick Weapons Enabled", Slot1 = "  └ Slot 1 (Primary)", Slot2 = "  └ Slot 2 (Secondary)", Slot3 = "  └ Slot 3 (Melee)", Slot4 = "  └ Slot 4 (Utility)",
 		Noclip = "Noclip (Pass Through Walls)", AutoJoin = "Auto Matchmaking (Auto Join)", MatchMode = "  └ Matchmaking Mode Selector",
@@ -74,7 +82,9 @@ Ctx.Lang = {
 		ESPEnemy = "  └ Enemy ESP", ESPEnemyColor = "  └ Enemy ESP Color",
 		ESPLobby = "  └ Lobby (Non-Match) ESP", ESPLobbyColor = "  └ Lobby (Non-Match) ESP Color",
 		ESPShowHP = "Enemy Info: Show HP", ESPShowDist = "Enemy Info: Show Distance",
-		Crosshair = "Center Rotating Crosshair", CrosshairSp = "Crosshair Spin Speed", SaveSet = "Save Current Settings", LoadSet = "Load Saved Settings",
+		Crosshair = "Center Rotating Crosshair", CrosshairSp = "Crosshair Spin Speed",
+		PresetSlot = "Config Preset Slot (Slot1/Slot2/Slot3)",
+		SaveSet = "Save Current Settings", LoadSet = "Load Saved Settings",
 		ProfileVis = "Enable Top Profile Bar", ProfileX = "Profile Bar X Adjust", ProfileY = "Profile Bar Y Adjust",
 		ThemeColor = "Change Overall Theme Color", AutoLoad = "Auto Load on Teleport", Unload = "Complete Script Unload", LangOpt = "Language / 언어"
 	}
@@ -83,6 +93,9 @@ Ctx.Lang = {
 Ctx.DefaultSet = {
 	Combat = {
 		FireMouseButton = "Left",
+		TargetPriority = "Closest",
+		BackstabAssist = true,
+		HitboxScale = 1.0,
 		TargetPart = "Head", AutoPickWeapons = false,
 		WeaponSlot1 = "Assault Rifle", WeaponSlot2 = "Handgun", WeaponSlot3 = "Fists", WeaponSlot4 = "Grenade",
 		Whitelist = { "", "", "", "", "", "", "", "", "", "" }
@@ -108,7 +121,7 @@ Ctx.DefaultSet = {
 		ESPShowHP = false, ESPShowDist = false,
 		CrosshairEnabled = false, CrosshairSpeed = 4,
 		ProfileVisible = true, ProfileX = 15, ProfileY = 45, ThemeColor = "Green",
-		AutoScriptLoad = true, Language = "KO"
+		AutoScriptLoad = true, Language = "KO", PresetSlot = "Slot1"
 	},
 	Unloaded = false
 }
