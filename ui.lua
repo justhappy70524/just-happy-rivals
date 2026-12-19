@@ -84,20 +84,25 @@ local function RefreshLanguage()
 	end
 end
 
-local SavePath = "Just_Happy Premium/JustHappy_Premium_V1_Only.json"
+local function GetPresetSavePath()
+	local slot = (Set.Visuals and Set.Visuals.PresetSlot) or "Slot1"
+	return "Just_Happy Premium/JustHappy_Premium_" .. tostring(slot) .. ".json"
+end
+
 local function SvC()
 	if writefile then
 		pcall(function()
 			if makefolder then pcall(makefolder, "Just_Happy Premium") end
-			writefile(SavePath, HttpService:JSONEncode(Set))
+			writefile(GetPresetSavePath(), HttpService:JSONEncode(Set))
 		end)
 	end
 end
 
 local function LdC()
-	if isfile and isfile(SavePath) then
+	local path = GetPresetSavePath()
+	if isfile and isfile(path) then
 		local ok, decoded = pcall(function()
-			return HttpService:JSONDecode(readfile(SavePath))
+			return HttpService:JSONDecode(readfile(path))
 		end)
 		if ok and type(decoded) == "table" then
 			for k, v in pairs(decoded) do
@@ -114,6 +119,9 @@ local function LdC()
 				Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
 			end
 			if not Set.Combat.FireMouseButton then Set.Combat.FireMouseButton = "Left" end
+			if not Set.Combat.TargetPriority then Set.Combat.TargetPriority = "Closest" end
+			if Set.Combat.BackstabAssist == nil then Set.Combat.BackstabAssist = true end
+			if not Set.Combat.HitboxScale then Set.Combat.HitboxScale = 1.0 end
 			if not Set.Teleport.FacingMode then Set.Teleport.FacingMode = "None" end
 			local w = Ctx.Weapons or {}
 			if w.Primary and not t_f(w.Primary, Set.Combat.WeaponSlot1) then Set.Combat.WeaponSlot1 = "Assault Rifle" end
@@ -121,6 +129,7 @@ local function LdC()
 			if w.Melee and not t_f(w.Melee, Set.Combat.WeaponSlot3) then Set.Combat.WeaponSlot3 = "Fists" end
 			if w.Utility and not t_f(w.Utility, Set.Combat.WeaponSlot4) then Set.Combat.WeaponSlot4 = "Grenade" end
 			if not Set.Visuals.Language then Set.Visuals.Language = "KO" end
+			if not Set.Visuals.PresetSlot then Set.Visuals.PresetSlot = "Slot1" end
 			if Set.Visuals.ESPTeamEnabled == nil then Set.Visuals.ESPTeamEnabled = true end
 			if not Set.Visuals.ESPTeamColor then Set.Visuals.ESPTeamColor = "Blue" end
 			if Set.Visuals.ESPEnemyEnabled == nil then Set.Visuals.ESPEnemyEnabled = true end
@@ -750,6 +759,9 @@ local EspCols = Ctx.ESPColorOptions or { "Red", "Green", "Blue", "Yellow", "Cyan
 
 -- Combat
 ACB(cPnl, "FireButton", { "Left", "Right" }, Set.Combat.FireMouseButton, function(v) Set.Combat.FireMouseButton = v end)
+ACB(cPnl, "TargetPriority", { "Closest", "LowestHP" }, Set.Combat.TargetPriority, function(v) Set.Combat.TargetPriority = v end)
+ATg(cPnl, "BackstabAssist", Set.Combat.BackstabAssist, function(v) Set.Combat.BackstabAssist = v end)
+ASlWithInput(cPnl, "HitboxExpand", 1, 5, Set.Combat.HitboxScale, function(v) Set.Combat.HitboxScale = v end, 0.1, true)
 ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, Set.Combat.TargetPart, function(v) Set.Combat.TargetPart = v end)
 for i = 1, 10 do
 	ATB(cPnl, "Whitelist", Set.Combat.Whitelist[i] or "", function(v) Set.Combat.Whitelist[i] = v end, true, i)
@@ -817,6 +829,8 @@ ATg(vPnl, "Crosshair", Set.Visuals.CrosshairEnabled, function(v) Set.Visuals.Cro
 ASlWithInput(vPnl, "CrosshairSp", 1, 20, Set.Visuals.CrosshairSpeed, function(v) Set.Visuals.CrosshairSpeed = v end, 1)
 
 -- Config
+ACB(cfPnl, "PresetSlot", { "Slot1", "Slot2", "Slot3" }, Set.Visuals.PresetSlot, function(v) Set.Visuals.PresetSlot = v end)
+
 local cBF = I_n("Frame")
 cBF.Size = UDim2.new(1, 0, 0, 40)
 cBF.BackgroundTransparency = 1
