@@ -3,6 +3,7 @@ _G.JH_Ctx = Ctx
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
@@ -30,6 +31,7 @@ Ctx.PhaseRemaining = 0
 local CurrentTargetPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
+local expandedParts = {}
 
 local function GetFireBtnCode(setObj)
 	if Ctx.GetFireMouseButtonCode then
@@ -50,15 +52,25 @@ local function GetFacingMode(setObj)
 	return "None"
 end
 
+-- 대상 캐릭터 HRP의 수평 정면 방향(단위 벡터) 반환
+local function GetTargetFlatLook(targetHrp)
+	if not targetHrp or not targetHrp.Parent then
+		return V_n(0, 0, -1)
+	end
+	local look = targetHrp.CFrame.LookVector
+	local flat = V_n(look.X, 0, look.Z)
+	if flat.Magnitude > 1e-4 then
+		return flat.Unit
+	end
+	return V_n(0, 0, -1)
+end
+
 -- 캐릭터 자체를 대상 HRP가 바라보는 방향(수평 요 회전)과 일치시킴
 local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
 	if targetHrp and targetHrp.Parent then
-		local look = targetHrp.CFrame.LookVector
-		local flat = V_n(look.X, 0, look.Z)
-		if flat.Magnitude > 1e-4 then
-			local yaw = m_atan2(-flat.X, -flat.Z)
-			return C_n(pos) * C_a(0, yaw, 0)
-		end
+		local flat = GetTargetFlatLook(targetHrp)
+		local yaw = m_atan2(-flat.X, -flat.Z)
+		return C_n(pos) * C_a(0, yaw, 0)
 	end
 	return C_n(pos) * C_a(0, fallbackYaw or 0, 0)
 end
@@ -71,6 +83,60 @@ local function GetLookAtYawCFrame(pos, targetPos)
 		return C_n(pos, V_n(targetPos.X, pos.Y, targetPos.Z))
 	end
 	return C_n(pos)
+end
+
+-- 칼찌(백스탭)용 등 뒤 위치 + 대상과 같은 방향 + 카메라 시점 동기화
+local function ApplyBackstabAlignment(mH, targetHrp, setObj, distOverride)
+	if not mH or not targetHrp or not targetHrp.Parent then return end
+	local flatLook = GetTargetFlatLook(targetHrp)
+	local backDist = tonumber(distOverride)
+	if backDist == nil then
+		backDist = math.max(0.8, tonumber(setObj and setObj.Teleport and setObj.Teleport.ZOffset) or 2.2)
+	end
+	local yOff = tonumber(setObj and setObj.Teleport and setObj.Teleport.YOffset) or 0
+	local xOff = tonumber(setObj and setObj.Teleport and setObj.Teleport.XOffset) or 0
+	local rightVec = V_n(-flatLook.Z, 0, flatLook.X)
+	local behindPos = targetHrp.Position - (flatLook * backDist) + (rightVec * xOff) + V_n(0, yOff, 0)
+	local charCF = GetCharacterYawCFrame(behindPos, targetHrp, 0)
+	mH.CFrame = charCF
+
+	local cam = Workspace.CurrentCamera
+	if cam then
+		local camPos = cam.CFrame.Position
+		cam.CFrame = C_n(camPos, camPos + flatLook)
+	end
+end
+
+-- 로컬 타겟 파트 크기 보정(가능한 범위 내)
+local function RestoreExpandedHitboxes()
+	for part, origSize in pairs(expandedParts) do
+		if part and part.Parent and typeof(origSize) == "Vector3" then
+			pcall(function()
+				part.Size = origSize
+			end)
+		end
+		expandedParts[part] = nil
+	end
+end
+
+local function UpdateTargetHitboxScale(targetPlr, scale)
+	scale = tonumber(scale) or 1.0
+	if scale <= 1.01 or not targetPlr or not targetPlr.Character then
+		RestoreExpandedHitboxes()
+		return
+	end
+	local char = targetPlr.Character
+	for _, name in ipairs({ "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso", "Head" }) do
+		local p = char:FindFirstChild(name)
+		if p and p:IsA("BasePart") then
+			if not expandedParts[p] then
+				expandedParts[p] = p.Size
+			end
+			pcall(function()
+				p.Size = expandedParts[p] * scale
+			end)
+		end
+	end
 end
 
 local function IsScriptUnloaded(Set)
@@ -200,6 +266,7 @@ local function ClearTargetState()
 	CurrentTargetPlayer = nil
 	cTP = nil
 	cTarg = nil
+	RestoreExpandedHitboxes()
 	if Ctx.ResetTargetTrack then
 		pcall(Ctx.ResetTargetTrack)
 	end
@@ -261,16 +328,21 @@ local function GetBestTarget()
 		CurrentTargetPlayer = nil
 	end
 
-	local cP, cPlr, sD = nil, nil, math.huge
+	local priority = (Set and Set.Combat and Set.Combat.TargetPriority) or "Closest"
+	local cP, cPlr, bestScore = nil, nil, math.huge
 	local pa = Players:GetPlayers()
 	for i = 1, #pa do
 		local p = pa[i]
 		if IsValidEnemy(p, mH) then
 			local tH = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			local tHum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 			if tH then
-				local d = (tH.Position - mH.Position).Magnitude
-				if d < sD then
-					sD = d
+				local score = (tH.Position - mH.Position).Magnitude
+				if priority == "LowestHP" and tHum then
+					score = tHum.Health
+				end
+				if score < bestScore then
+					bestScore = score
 					cP = tH
 					cPlr = p
 				end
@@ -281,6 +353,20 @@ local function GetBestTarget()
 	CurrentTargetPlayer = cPlr
 	return cP, cPlr
 end
+
+t_i(Conns, RunService.RenderStepped:Connect(function()
+	local Set = GetSet()
+	if IsScriptUnloaded(Set) then
+		RestoreExpandedHitboxes()
+		return
+	end
+	local scale = (Set and Set.Combat and Set.Combat.HitboxScale) or 1.0
+	if CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
+		UpdateTargetHitboxScale(CurrentTargetPlayer, scale)
+	else
+		RestoreExpandedHitboxes()
+	end
+end))
 
 local function TT()
 	if IsScriptUnloaded() then return end
@@ -325,6 +411,11 @@ local function TT()
 		mH.AssemblyLinearVelocity = V_z
 		mH.AssemblyAngularVelocity = V_z
 		local facingMode = GetFacingMode(Set)
+
+		if Set.Combat and Set.Combat.BackstabAssist == true and facingMode == "MatchDir" and not Set.Teleport.OrbitTP then
+			ApplyBackstabAlignment(mH, tP, Set)
+			return
+		end
 
 		if Set.Teleport.OrbitTP then
 			local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
@@ -383,6 +474,7 @@ t_s(function()
 		local Set = GetSet()
 		if IsScriptUnloaded(Set) then
 			ResetHemiState("종료")
+			RestoreExpandedHitboxes()
 			break
 		end
 
@@ -408,7 +500,6 @@ t_s(function()
 					local attackDuration = math.max(0, tonumber(Set.Teleport.HemiAttackTime) or 0)
 					local voidDuration = math.max(0, tonumber(Set.Teleport.HemiVoidTime) or 0)
 
-					-- 둘 다 0초일 경우 프리징 방지용 짧은 대기
 					if attackDuration <= 0 and voidDuration <= 0 then
 						t_w(0.02)
 					end
@@ -452,20 +543,24 @@ t_s(function()
 							if not Ctx.IsPickingUpDrop then
 								pcall(function()
 									mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
-									local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
-									local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
-									local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
-
-									local lookCFrame = C_n(combinedPos, tHd.Position)
 									local facingMode = GetFacingMode(curSet)
-									if facingMode == "MatchDir" then
-										mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
-									elseif facingMode == "LookAt" then
-										mH.CFrame = GetLookAtYawCFrame(combinedPos, tHd.Position)
+									if curSet.Combat and curSet.Combat.BackstabAssist == true and facingMode == "MatchDir" then
+										ApplyBackstabAlignment(mH, tH, curSet, math.max(0.8, offsetVal))
 									else
-										mH.CFrame = lookCFrame
+										local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
+										local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
+										local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
+
+										local lookCFrame = C_n(combinedPos, tHd.Position)
+										if facingMode == "MatchDir" then
+											mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
+										elseif facingMode == "LookAt" then
+											mH.CFrame = GetLookAtYawCFrame(combinedPos, tHd.Position)
+										else
+											mH.CFrame = lookCFrame
+										end
+										if cC then cC.CFrame = lookCFrame end
 									end
-									if cC then cC.CFrame = lookCFrame end
 
 									if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
 										local btnCode = GetFireBtnCode(curSet)
@@ -580,27 +675,31 @@ t_s(function()
 							if tH then
 								mH.AssemblyLinearVelocity = V_z
 								mH.AssemblyAngularVelocity = V_z
-								local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
 								local facingMode = GetFacingMode(Set)
-								if facingMode == "MatchDir" then
-									local baseCF = GetCharacterYawCFrame(tH.Position, tH, 0)
-									mH.CFrame = baseCF * C_n(offsetVec)
-								elseif facingMode == "LookAt" then
-									local cC = Workspace.CurrentCamera
-									local camYaw = 0
-									if cC then
-										local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-										camYaw = cY
-									end
-									local targetPos = (C_n(tH.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
-									mH.CFrame = GetLookAtYawCFrame(targetPos, tH.Position)
+								if Set.Combat and Set.Combat.BackstabAssist == true and facingMode == "MatchDir" then
+									ApplyBackstabAlignment(mH, tH, Set)
 								else
-									local cC = Workspace.CurrentCamera
-									if cC then
-										local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-										mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(offsetVec)
+									local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									if facingMode == "MatchDir" then
+										local baseCF = GetCharacterYawCFrame(tH.Position, tH, 0)
+										mH.CFrame = baseCF * C_n(offsetVec)
+									elseif facingMode == "LookAt" then
+										local cC = Workspace.CurrentCamera
+										local camYaw = 0
+										if cC then
+											local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+											camYaw = cY
+										end
+										local targetPos = (C_n(tH.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
+										mH.CFrame = GetLookAtYawCFrame(targetPos, tH.Position)
 									else
-										mH.CFrame = C_n(tH.Position) * C_n(offsetVec)
+										local cC = Workspace.CurrentCamera
+										if cC then
+											local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+											mH.CFrame = C_n(tH.Position) * C_a(0, cY, 0) * C_n(offsetVec)
+										else
+											mH.CFrame = C_n(tH.Position) * C_n(offsetVec)
+										end
 									end
 								end
 							end
