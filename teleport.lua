@@ -33,6 +33,21 @@ local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
 local expandedParts = {}
 
+local function IsGameLoading()
+	local pg = LP and LP:FindFirstChild("PlayerGui")
+	if pg then
+		for _, gui in ipairs(pg:GetChildren()) do
+			if gui:IsA("ScreenGui") and gui.Enabled then
+				local low = s_l(gui.Name)
+				if string.find(low, "load", 1, true) or string.find(low, "transition", 1, true) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 local function GetFireBtnCode(setObj)
 	if Ctx.GetFireMouseButtonCode then
 		local ok, code = pcall(Ctx.GetFireMouseButtonCode)
@@ -52,7 +67,6 @@ local function GetFacingMode(setObj)
 	return "None"
 end
 
--- 대상 캐릭터 HRP의 수평 정면 방향(단위 벡터) 반환
 local function GetTargetFlatLook(targetHrp)
 	if not targetHrp or not targetHrp.Parent then
 		return V_n(0, 0, -1)
@@ -65,7 +79,6 @@ local function GetTargetFlatLook(targetHrp)
 	return V_n(0, 0, -1)
 end
 
--- 캐릭터 자체를 대상 HRP가 바라보는 방향(수평 요 회전)과 일치시킴
 local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
 	if targetHrp and targetHrp.Parent then
 		local flat = GetTargetFlatLook(targetHrp)
@@ -75,7 +88,6 @@ local function GetCharacterYawCFrame(pos, targetHrp, fallbackYaw)
 	return C_n(pos) * C_a(0, fallbackYaw or 0, 0)
 end
 
--- 대상의 위치를 수평으로 바라보는 CFrame 반환
 local function GetLookAtYawCFrame(pos, targetPos)
 	local diff = targetPos - pos
 	local flat = V_n(diff.X, 0, diff.Z)
@@ -85,7 +97,6 @@ local function GetLookAtYawCFrame(pos, targetPos)
 	return C_n(pos)
 end
 
--- 칼찌(백스탭)용 등 뒤 위치 + 대상과 같은 방향 + 카메라 시점 동기화
 local function ApplyBackstabAlignment(mH, targetHrp, setObj, distOverride)
 	if not mH or not targetHrp or not targetHrp.Parent then return end
 	local flatLook = GetTargetFlatLook(targetHrp)
@@ -97,8 +108,7 @@ local function ApplyBackstabAlignment(mH, targetHrp, setObj, distOverride)
 	local xOff = tonumber(setObj and setObj.Teleport and setObj.Teleport.XOffset) or 0
 	local rightVec = V_n(-flatLook.Z, 0, flatLook.X)
 	local behindPos = targetHrp.Position - (flatLook * backDist) + (rightVec * xOff) + V_n(0, yOff, 0)
-	local charCF = GetCharacterYawCFrame(behindPos, targetHrp, 0)
-	mH.CFrame = charCF
+	mH.CFrame = GetCharacterYawCFrame(behindPos, targetHrp, 0)
 
 	local cam = Workspace.CurrentCamera
 	if cam then
@@ -107,7 +117,6 @@ local function ApplyBackstabAlignment(mH, targetHrp, setObj, distOverride)
 	end
 end
 
--- 로컬 타겟 파트 크기 보정(가능한 범위 내)
 local function RestoreExpandedHitboxes()
 	for part, origSize in pairs(expandedParts) do
 		if part and part.Parent and typeof(origSize) == "Vector3" then
@@ -122,7 +131,9 @@ end
 local function UpdateTargetHitboxScale(targetPlr, scale)
 	scale = tonumber(scale) or 1.0
 	if scale <= 1.01 or not targetPlr or not targetPlr.Character then
-		RestoreExpandedHitboxes()
+		if next(expandedParts) ~= nil then
+			RestoreExpandedHitboxes()
+		end
 		return
 	end
 	local char = targetPlr.Character
@@ -132,9 +143,12 @@ local function UpdateTargetHitboxScale(targetPlr, scale)
 			if not expandedParts[p] then
 				expandedParts[p] = p.Size
 			end
-			pcall(function()
-				p.Size = expandedParts[p] * scale
-			end)
+			local desired = expandedParts[p] * scale
+			if (p.Size - desired).Magnitude > 0.05 then
+				pcall(function()
+					p.Size = desired
+				end)
+			end
 		end
 	end
 end
@@ -201,7 +215,7 @@ local function GSN(n)
 end
 
 local function InMatch()
-	if IsScriptUnloaded() then
+	if IsScriptUnloaded() or IsGameLoading() then
 		return false
 	end
 	if IsPlayerInLobbyState(LP) then
@@ -246,12 +260,6 @@ local function IsValidEnemy(p, myHrp)
 	local hrpRef = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if Ctx.IsValidCombatTarget then
 		local ok, res = pcall(Ctx.IsValidCombatTarget, p, hrpRef)
-		if ok and type(res) == "boolean" then
-			return res
-		end
-	end
-	if Ctx.IsValidEnemy then
-		local ok, res = pcall(Ctx.IsValidEnemy, p)
 		if ok and type(res) == "boolean" then
 			return res
 		end
@@ -356,20 +364,20 @@ end
 
 t_i(Conns, RunService.RenderStepped:Connect(function()
 	local Set = GetSet()
-	if IsScriptUnloaded(Set) then
+	if IsScriptUnloaded(Set) or IsGameLoading() then
 		RestoreExpandedHitboxes()
 		return
 	end
 	local scale = (Set and Set.Combat and Set.Combat.HitboxScale) or 1.0
-	if CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
+	if scale > 1.01 and CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
 		UpdateTargetHitboxScale(CurrentTargetPlayer, scale)
-	else
+	elseif next(expandedParts) ~= nil then
 		RestoreExpandedHitboxes()
 	end
 end))
 
 local function TT()
-	if IsScriptUnloaded() then return end
+	if IsScriptUnloaded() or IsGameLoading() then return end
 	if Ctx.IsPickingUpDrop then return end
 	if not InMatch() then
 		ClearTargetState()
@@ -468,7 +476,6 @@ t_i(Conns, UserInputService.InputBegan:Connect(function(input, gp)
 	end
 end))
 
--- 히트앤런(공격 ↔ 허공) 통합 루프: HemiTPEnabled가 true일 때만 동작
 t_s(function()
 	while true do
 		local Set = GetSet()
@@ -478,7 +485,10 @@ t_s(function()
 			break
 		end
 
-		if not IsHemiEnabled(Set) then
+		if IsGameLoading() then
+			ResetHemiState("로딩 대기")
+			t_w(0.25)
+		elseif not IsHemiEnabled(Set) then
 			ResetHemiState("오프")
 			t_w(0.08)
 		elseif not InMatch() then
@@ -504,7 +514,6 @@ t_s(function()
 						t_w(0.02)
 					end
 
-					-- [공격 구간] (0초면 스킵)
 					if attackDuration > 0 then
 						Ctx.IsAttackingTarget = true
 						Ctx.IsInVoidPhase = false
@@ -517,7 +526,7 @@ t_s(function()
 
 						while true do
 							local curSet = GetSet()
-							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
+							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) or IsGameLoading() then
 								ResetHemiState("오프")
 								break
 							end
@@ -574,7 +583,6 @@ t_s(function()
 						end
 					end
 
-					-- [허공 구간] (0초면 스킵)
 					if voidDuration > 0 and IsHemiEnabled(GetSet()) and InMatch() and IsValidEnemy(tPlr, mH) then
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
@@ -585,7 +593,7 @@ t_s(function()
 
 						while true do
 							local curSet = GetSet()
-							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) then
+							if IsScriptUnloaded(curSet) or not IsHemiEnabled(curSet) or IsGameLoading() then
 								ResetHemiState("오프")
 								break
 							end
@@ -648,13 +656,14 @@ t_s(function()
 	end
 end)
 
--- 멀티 타겟 순환 TP
 t_s(function()
 	local cIdx = 1
 	while true do
 		local Set = GetSet()
 		if IsScriptUnloaded(Set) then break end
-		if Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
+		if IsGameLoading() then
+			t_w(0.25)
+		elseif Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
 			if not Ctx.IsPickingUpDrop then
 				pcall(function()
 					local mC = LP.Character
