@@ -51,8 +51,13 @@ Ctx.Lang = {
 		ESPLobby = "  └ 로비(비교전) ESP 표시", ESPLobbyColor = "  └ 로비(비교전) ESP 색상",
 		ESPShowHP = "적 상세 정보: 체력 표시", ESPShowDist = "적 상세 정보: 거리 표시",
 		Crosshair = "화면 중앙 회전 조준점", CrosshairSp = "조준점 자전 속도",
-		PresetSlot = "컨피그 프리셋 슬롯 (Slot1/Slot2/Slot3)",
-		SaveSet = "현재 세팅 저장", LoadSet = "저장 파일 로드",
+		PresetNameInput = "새 프리셋 이름",
+		CreatePreset = "만들기",
+		LoadPreset = "불러오기",
+		SavePreset = "저장",
+		DeletePreset = "삭제",
+		GlobalAutoLoadPreset = "전체 자동 불러오기 사용 (실행 시 지정 프리셋 자동 로드)",
+		GlobalAutoLoadTarget = "전체 자동 불러오기 대상 프리셋",
 		ProfileVis = "상단 프로필 바 활성화", ProfileX = "상단바 X 위치 조절", ProfileY = "상단바 Y 위치 조절",
 		ThemeColor = "전체 테마 색상 변경", AutoLoad = "서버 이동시 오토 로드", Unload = "스크립트 완전 종료 (Unload)", LangOpt = "언어 / Language"
 	},
@@ -83,8 +88,13 @@ Ctx.Lang = {
 		ESPLobby = "  └ Lobby (Non-Match) ESP", ESPLobbyColor = "  └ Lobby (Non-Match) ESP Color",
 		ESPShowHP = "Enemy Info: Show HP", ESPShowDist = "Enemy Info: Show Distance",
 		Crosshair = "Center Rotating Crosshair", CrosshairSp = "Crosshair Spin Speed",
-		PresetSlot = "Config Preset Slot (Slot1/Slot2/Slot3)",
-		SaveSet = "Save Current Settings", LoadSet = "Load Saved Settings",
+		PresetNameInput = "New Preset Name",
+		CreatePreset = "Create",
+		LoadPreset = "Load",
+		SavePreset = "Save",
+		DeletePreset = "Delete",
+		GlobalAutoLoadPreset = "Global Auto-Load (Auto-load target preset on start)",
+		GlobalAutoLoadTarget = "Global Auto-Load Target Preset",
 		ProfileVis = "Enable Top Profile Bar", ProfileX = "Profile Bar X Adjust", ProfileY = "Profile Bar Y Adjust",
 		ThemeColor = "Change Overall Theme Color", AutoLoad = "Auto Load on Teleport", Unload = "Complete Script Unload", LangOpt = "Language / 언어"
 	}
@@ -121,7 +131,9 @@ Ctx.DefaultSet = {
 		ESPShowHP = false, ESPShowDist = false,
 		CrosshairEnabled = false, CrosshairSpeed = 4,
 		ProfileVisible = true, ProfileX = 15, ProfileY = 45, ThemeColor = "Green",
-		AutoScriptLoad = true, Language = "KO", PresetSlot = "Slot1"
+		AutoScriptLoad = true, Language = "KO",
+		GlobalAutoLoadPreset = false,
+		GlobalAutoLoadTarget = ""
 	},
 	Unloaded = false
 }
