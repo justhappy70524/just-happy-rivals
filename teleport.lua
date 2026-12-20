@@ -167,7 +167,6 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "shootingrange", 1, true) ~= nil
 end
 
--- 플레이어 위치/로비 상태 확인 (내 캐릭터는 명시적 로비 플래그만 체크해 인게임 오탐 방지)
 local function IsPlayerInLobbyState(p, isSelf)
 	if not p then return true end
 	if p:GetAttribute("InLobby") == true or p:GetAttribute("InMatch") == false then
@@ -214,7 +213,6 @@ local function GSN(n)
 	return nil
 end
 
--- 현재 인게임/매치 중인지 확인하는 위치·상태 판정 함수
 local function InMatch()
 	if IsScriptUnloaded() or IsGameLoading() then
 		return false
