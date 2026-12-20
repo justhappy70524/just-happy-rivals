@@ -279,7 +279,6 @@ Ctx.IsPlayerInLobby = function(plr)
 	return loc == "lobby"
 end
 
--- 카테고리("lobby" | "team" | "enemy")와 색상/활성 상태 반환
 local function GetPlayerESPState(targetPlayer)
 	local vis = (Set and Set.Visuals) or {}
 	local lobbyCol = ResolveESPColor(vis.ESPLobbyColor, ESPColorPalette.Black)
