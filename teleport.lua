@@ -39,7 +39,7 @@ local function IsGameLoading()
 		for _, gui in ipairs(pg:GetChildren()) do
 			if gui:IsA("ScreenGui") and gui.Enabled then
 				local low = s_l(gui.Name)
-				if string.find(low, "load", 1, true) or string.find(low, "transition", 1, true) then
+				if low == "loadingscreen" or low == "loadinggui" or string.find(low, "transition", 1, true) then
 					return true
 				end
 			end
@@ -165,31 +165,31 @@ local function HasLobbyKeyword(str)
 		or string.find(low, "hub", 1, true) ~= nil
 		or string.find(low, "waiting", 1, true) ~= nil
 		or string.find(low, "shootingrange", 1, true) ~= nil
-		or string.find(low, "safe", 1, true) ~= nil
-		or string.find(low, "spawn", 1, true) ~= nil
-		or string.find(low, "menu", 1, true) ~= nil
 end
 
-local function IsPlayerInLobbyState(p)
+-- 플레이어 위치/로비 상태 확인 (내 캐릭터는 명시적 로비 플래그만 체크해 인게임 오탐 방지)
+local function IsPlayerInLobbyState(p, isSelf)
 	if not p then return true end
-	if Ctx.IsPlayerInLobby then
-		local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, p)
-		if okLobby and inLobby == true then
-			return true
-		end
-	end
 	if p:GetAttribute("InLobby") == true or p:GetAttribute("InMatch") == false then
 		return true
 	end
-	if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) then
-		return true
-	end
-	local char = p.Character
-	if char then
-		if HasLobbyKeyword(char:GetAttribute("State"))
-			or HasLobbyKeyword(char:GetAttribute("Zone"))
-			or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+	if not isSelf then
+		if Ctx.IsPlayerInLobby then
+			local okLobby, inLobby = pcall(Ctx.IsPlayerInLobby, p)
+			if okLobby and inLobby == true then
+				return true
+			end
+		end
+		if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) then
 			return true
+		end
+		local char = p.Character
+		if char then
+			if HasLobbyKeyword(char:GetAttribute("State"))
+				or HasLobbyKeyword(char:GetAttribute("Zone"))
+				or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+				return true
+			end
 		end
 	end
 	return false
@@ -214,12 +214,18 @@ local function GSN(n)
 	return nil
 end
 
+-- 현재 인게임/매치 중인지 확인하는 위치·상태 판정 함수
 local function InMatch()
 	if IsScriptUnloaded() or IsGameLoading() then
 		return false
 	end
-	if IsPlayerInLobbyState(LP) then
+	if IsPlayerInLobbyState(LP, true) then
 		return false
+	end
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if char ~= nil and hum ~= nil and hum.Health > 0 then
+		return true
 	end
 	if Ctx.InMatch then
 		local ok, res = pcall(Ctx.InMatch)
@@ -233,9 +239,7 @@ local function InMatch()
 			return res
 		end
 	end
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	return char ~= nil and hum ~= nil and hum.Health > 0
+	return false
 end
 
 local function IsValidEnemy(p, myHrp)
@@ -248,7 +252,7 @@ local function IsValidEnemy(p, myHrp)
 	if not InMatch() then
 		return false
 	end
-	if IsPlayerInLobbyState(p) then
+	if IsPlayerInLobbyState(p, false) then
 		return false
 	end
 	if Ctx.IsValidEnemy then
@@ -597,7 +601,7 @@ t_s(function()
 								ResetHemiState("오프")
 								break
 							end
-							if not InMatch() or IsPlayerInLobbyState(tPlr) then
+							if not InMatch() or IsPlayerInLobbyState(tPlr, false) then
 								ClearTargetState()
 								ResetHemiState("대기")
 								break
