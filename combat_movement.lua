@@ -256,7 +256,6 @@ local function RestorePoseCharacter(hum, hrp)
 	end)
 end
 
--- 안티에임 (FLIP / LIE_UP / SPIN_Y)
 local function ApplyAntiAimPose()
 	if IsScriptUnloaded() then
 		if wasPoseActive then
@@ -317,7 +316,6 @@ end
 t_i(Conns, RunService.Stepped:Connect(ApplyAntiAimPose))
 t_i(Conns, RunService.RenderStepped:Connect(ApplyAntiAimPose))
 
--- 오토 리스폰 (사망 시 스페이스바 연타)
 t_s(function()
 	while true do
 		if IsScriptUnloaded() then break end
@@ -336,7 +334,6 @@ t_s(function()
 	end
 end)
 
--- 지정 무기 슬롯 키 반복 연사
 t_s(function()
 	while true do
 		if IsScriptUnloaded() then break end
@@ -357,7 +354,6 @@ t_s(function()
 	end
 end)
 
--- 마우스 좌클릭 홀드 시 선택한 버튼(좌/우)으로 자동 연사
 local isMouseDown = false
 local isFiringLoopActive = false
 local function StartAutoFire()
