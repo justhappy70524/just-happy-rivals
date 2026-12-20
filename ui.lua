@@ -80,6 +80,7 @@ local presetStatusLabel = nil
 local activePresetLabel = nil
 local presetNameBox = nil
 local RefreshPresetListUI = nil
+local isRefreshingList = false
 
 local function SetPresetStatus(msg, isError)
 	if presetStatusLabel and presetStatusLabel.Parent then
@@ -92,13 +93,16 @@ local function SetPresetStatus(msg, isError)
 end
 
 local function UpdateActivePresetBadge()
-	if activePresetLabel and activePresetLabel.Parent then
-		local cur = (Set.Visuals and Set.Visuals.ActivePresetName) or ""
-		if cur ~= "" then
-			activePresetLabel.Text = "적용 중: " .. cur .. (selectedPresetName ~= "" and ("  |  선택: " .. selectedPresetName) or "")
-		else
-			activePresetLabel.Text = "적용 중: 없음" .. (selectedPresetName ~= "" and ("  |  선택: " .. selectedPresetName) or "")
-		end
+	if not (activePresetLabel and activePresetLabel.Parent) then return end
+	local cur = ""
+	if Set and Set.Visuals and type(Set.Visuals.ActivePresetName) == "string" then
+		cur = Set.Visuals.ActivePresetName
+	end
+	local sel = (type(selectedPresetName) == "string") and selectedPresetName or ""
+	if cur ~= "" then
+		activePresetLabel.Text = "적용 중: " .. cur .. (sel ~= "" and ("  |  선택: " .. sel) or "")
+	else
+		activePresetLabel.Text = "적용 중: 없음" .. (sel ~= "" and ("  |  선택: " .. sel) or "")
 	end
 end
 
@@ -117,14 +121,28 @@ local function GetPresetFilePath(presetName)
 	return PRESET_DIR .. "/" .. clean .. ".json"
 end
 
+local function SafeIsFile(path)
+	if not (isfile and type(path) == "string" and path ~= "") then
+		return false
+	end
+	local ok, res = pcall(isfile, path)
+	return ok and (res == true)
+end
+
 local function EnsurePresetDirs()
 	if not makefolder then
 		return false, "파일 폴더 생성 API(makefolder) 미지원"
 	end
-	local ok1 = pcall(makefolder, "Just_Happy Premium")
-	local ok2 = pcall(makefolder, PRESET_DIR)
-	if not ok1 and not ok2 then
-		return false, "프리셋 폴더 생성 실패"
+	pcall(makefolder, "Just_Happy Premium")
+	pcall(makefolder, PRESET_DIR)
+	if isfolder then
+		local ok1, ex1 = pcall(isfolder, PRESET_DIR)
+		if ok1 and not ex1 then
+			local ok2 = pcall(makefolder, PRESET_DIR)
+			if not ok2 then
+				return false, "프리셋 폴더 생성 실패"
+			end
+		end
 	end
 	return true, nil
 end
@@ -158,8 +176,7 @@ local function LoadGlobalAutoState()
 	if not (isfile and readfile) then
 		return false, nil
 	end
-	local okExists, exists = pcall(isfile, GLOBAL_AUTO_PATH)
-	if not okExists or not exists then
+	if not SafeIsFile(GLOBAL_AUTO_PATH) then
 		return false, nil
 	end
 	local okRead, raw = pcall(readfile, GLOBAL_AUTO_PATH)
@@ -177,7 +194,8 @@ end
 
 local function ListSavedPresets()
 	local names = {}
-	if not (listfiles and isfile) then
+	local seen = {}
+	if not listfiles then
 		return names
 	end
 	local okList, files = pcall(listfiles, PRESET_DIR)
@@ -186,17 +204,21 @@ local function ListSavedPresets()
 	end
 	for _, fullPath in ipairs(files) do
 		local str = tostring(fullPath or "")
-		local isDir = false
-		if isfolder then
-			local okDir, dRes = pcall(isfolder, str)
-			if okDir and dRes == true then isDir = true end
-		end
-		if not isDir then
-			local baseName = string.match(str, "([^/\\]+)$") or str
-			if string.sub(string.lower(baseName), -5) == ".json" then
-				local pName = string.sub(baseName, 1, -6)
-				if pName ~= "" then
-					t_i(names, pName)
+		if str ~= "" then
+			local isDir = false
+			if isfolder then
+				local okDir, dRes = pcall(isfolder, str)
+				if okDir and dRes == true then isDir = true end
+			end
+			if not isDir then
+				local baseName = string.match(str, "([^/\\]+)$") or str
+				if string.sub(string.lower(baseName), -5) == ".json" then
+					local pName = SanitizePresetName(string.sub(baseName, 1, -6))
+					local key = string.lower(pName)
+					if pName ~= "" and not seen[key] then
+						seen[key] = true
+						t_i(names, pName)
+					end
 				end
 			end
 		end
@@ -211,12 +233,14 @@ local function RefreshLanguage()
 	local lang = (Set.Visuals and Set.Visuals.Language) or "KO"
 	local dict = (Ctx.Lang and Ctx.Lang[lang]) or (Ctx.Lang and Ctx.Lang.KO) or {}
 	for _, item in ipairs(UI_Texts) do
-		if item.isTab then
-			item.object.Text = "   " .. (dict[item.key] or item.key)
-		elseif item.isWhitelist then
-			item.object.Text = (dict.Whitelist or "Whitelist ") .. item.index
-		else
-			item.object.Text = dict[item.key] or item.key
+		if item.object and item.object.Parent then
+			if item.isTab then
+				item.object.Text = "   " .. (dict[item.key] or item.key)
+			elseif item.isWhitelist then
+				item.object.Text = (dict.Whitelist or "Whitelist ") .. item.index
+			else
+				item.object.Text = dict[item.key] or item.key
+			end
 		end
 	end
 end
@@ -334,7 +358,7 @@ local function WritePresetData(presetName)
 	local okEnc, encoded = pcall(function()
 		return HttpService:JSONEncode(Set)
 	end)
-	if not okEnc or type(encoded) ~= "string" then
+	if not okEnc or type(encoded) ~= "string" or encoded == "" then
 		return false, "설정 JSON 직렬화 실패"
 	end
 
@@ -356,12 +380,17 @@ local function CreateNewPreset(rawName)
 		SetPresetStatus("실패: 잘못된 프리셋 이름입니다", true)
 		return false
 	end
-	if isfile then
-		local okEx, exists = pcall(isfile, path)
-		if okEx and exists == true then
+	-- 동명이인(중복 이름) 차단: 기존 목록 + 파일 존재 여부 모두 확인
+	local lowerClean = string.lower(clean)
+	for _, existingName in ipairs(ListSavedPresets()) do
+		if string.lower(existingName) == lowerClean then
 			SetPresetStatus("실패: 이미 같은 이름('" .. clean .. "')의 프리셋이 있습니다 (동명이인 생성 불가)", true)
 			return false
 		end
+	end
+	if SafeIsFile(path) then
+		SetPresetStatus("실패: 이미 같은 이름('" .. clean .. "')의 프리셋이 있습니다 (동명이인 생성 불가)", true)
+		return false
 	end
 
 	local okSave, resOrErr = WritePresetData(clean)
@@ -396,12 +425,7 @@ local function SvC()
 		return false
 	end
 
-	local path = GetPresetFilePath(targetName)
-	if not path or not (isfile and pcall(isfile, path) and isfile(path)) then
-		SetPresetStatus("실패: '" .. targetName .. "' 파일이 존재하지 않습니다", true)
-		return false
-	end
-
+	-- isfile 오탐으로 저장이 막히고 목록이 사라지던 문제를 방지하기 위해 바로 안전 덮어쓰기 수행
 	local okSave, resOrErr = WritePresetData(targetName)
 	if not okSave then
 		SetPresetStatus("실패: " .. tostring(resOrErr), true)
@@ -431,17 +455,9 @@ local function LoadPresetByName(targetName, silentInitial)
 	end
 
 	local path = GetPresetFilePath(clean)
-	if not path or not (isfile and readfile) then
+	if not path or not readfile then
 		if not silentInitial then
-			SetPresetStatus("실패: 파일 읽기 API(isfile/readfile) 미지원", true)
-		end
-		return false
-	end
-
-	local okEx, exists = pcall(isfile, path)
-	if not okEx or not exists then
-		if not silentInitial then
-			SetPresetStatus("실패: '" .. clean .. "' 파일을 찾을 수 없습니다", true)
+			SetPresetStatus("실패: 파일 읽기 API(readfile) 미지원", true)
 		end
 		return false
 	end
@@ -449,7 +465,7 @@ local function LoadPresetByName(targetName, silentInitial)
 	local okRead, raw = pcall(readfile, path)
 	if not okRead or type(raw) ~= "string" or raw == "" then
 		if not silentInitial then
-			SetPresetStatus("실패: '" .. clean .. "' 파일 읽기 오류", true)
+			SetPresetStatus("실패: '" .. clean .. "' 파일을 찾을 수 없거나 읽을 수 없습니다", true)
 		end
 		return false
 	end
@@ -501,11 +517,15 @@ local function DeleteSelectedPreset()
 		SetPresetStatus("실패: 파일 삭제 API(delfile) 미지원", true)
 		return false
 	end
+
 	if isfile then
 		local okEx, exists = pcall(isfile, path)
-		if not okEx or not exists then
-			SetPresetStatus("실패: '" .. clean .. "' 파일이 이미 없습니다", true)
+		if okEx and exists == false then
+			if selectedPresetName == clean then selectedPresetName = "" end
+			if Set.Visuals and Set.Visuals.ActivePresetName == clean then Set.Visuals.ActivePresetName = "" end
 			if RefreshPresetListUI then RefreshPresetListUI() end
+			UpdateActivePresetBadge()
+			SetPresetStatus("실패: '" .. clean .. "' 파일이 이미 없습니다", true)
 			return false
 		end
 	end
@@ -516,22 +536,22 @@ local function DeleteSelectedPreset()
 		return false
 	end
 
-	if selectedPresetName == clean then
+	if string.lower(selectedPresetName) == string.lower(clean) then
 		selectedPresetName = ""
 	end
-	if Set.Visuals and Set.Visuals.ActivePresetName == clean then
+	if Set.Visuals and string.lower(tostring(Set.Visuals.ActivePresetName or "")) == string.lower(clean) then
 		Set.Visuals.ActivePresetName = ""
 	end
 
 	local hasAuto, autoData = LoadGlobalAutoState()
-	if hasAuto and type(autoData) == "table" and SanitizePresetName(autoData.PresetName) == clean then
+	if hasAuto and type(autoData) == "table" and string.lower(SanitizePresetName(autoData.PresetName)) == string.lower(clean) then
 		SaveGlobalAutoState(Set.Visuals and Set.Visuals.AutoScriptLoad == true, "")
 	end
 
+	UpdateActivePresetBadge()
 	if RefreshPresetListUI then
 		RefreshPresetListUI()
 	end
-	UpdateActivePresetBadge()
 	SetPresetStatus("삭제 완료: '" .. clean .. "'", false)
 	return true
 end
@@ -1348,48 +1368,59 @@ presetListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(functio
 end)
 
 RefreshPresetListUI = function()
-	if not presetListScroll or not presetListScroll.Parent then return end
-	for _, child in ipairs(presetListScroll:GetChildren()) do
-		if child:IsA("TextButton") or child:IsA("TextLabel") then
-			child:Destroy()
+	if isRefreshingList then return end
+	if not (presetListScroll and presetListScroll.Parent) then return end
+	isRefreshingList = true
+
+	pcall(function()
+		for _, child in ipairs(presetListScroll:GetChildren()) do
+			if child:IsA("TextButton") or child:IsA("TextLabel") then
+				child:Destroy()
+			end
 		end
-	end
 
-	local items = ListSavedPresets()
-	if #items == 0 then
-		local emptyLbl = I_n("TextLabel")
-		emptyLbl.Size = UDim2.new(1, 0, 0, 28)
-		emptyLbl.BackgroundTransparency = 1
-		emptyLbl.Text = "저장된 프리셋이 없습니다. 위에서 이름을 적고 만들기를 눌러 주세요."
-		emptyLbl.TextColor3 = Color3.fromRGB(145, 145, 155)
-		emptyLbl.TextSize = 12
-		emptyLbl.Font = Enum.Font.SourceSans
-		emptyLbl.Parent = presetListScroll
-		return
-	end
+		local items = ListSavedPresets()
+		if #items == 0 then
+			local emptyLbl = I_n("TextLabel")
+			emptyLbl.Size = UDim2.new(1, 0, 0, 28)
+			emptyLbl.BackgroundTransparency = 1
+			emptyLbl.Text = "저장된 프리셋이 없습니다. 위에서 이름을 적고 만들기를 눌러 주세요."
+			emptyLbl.TextColor3 = Color3.fromRGB(145, 145, 155)
+			emptyLbl.TextSize = 12
+			emptyLbl.Font = Enum.Font.SourceSans
+			emptyLbl.Parent = presetListScroll
+			return
+		end
 
-	for idx, pName in ipairs(items) do
-		local isSelected = (selectedPresetName == pName)
-		local isActive = (Set.Visuals and Set.Visuals.ActivePresetName == pName)
-		local rowBtn = I_n("TextButton")
-		rowBtn.LayoutOrder = idx
-		rowBtn.Size = UDim2.new(1, -4, 0, 28)
-		rowBtn.BackgroundColor3 = isSelected and Color3.fromRGB(52, 72, 110) or Color3.fromRGB(34, 34, 38)
-		rowBtn.TextColor3 = isSelected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 215, 220)
-		rowBtn.Font = isSelected and Enum.Font.SourceSansBold or Enum.Font.SourceSans
-		rowBtn.TextSize = 13
-		rowBtn.TextXAlignment = Enum.TextXAlignment.Left
-		rowBtn.Text = "  " .. pName .. (isActive and "  [적용 중]" or "")
-		rowBtn.Parent = presetListScroll
-		I_n("UICorner", rowBtn).CornerRadius = UDim.new(0, 4)
+		local activeLower = string.lower(tostring((Set.Visuals and Set.Visuals.ActivePresetName) or ""))
+		local selLower = string.lower(tostring(selectedPresetName or ""))
 
-		t_i(Conns, rowBtn.Activated:Connect(function()
-			if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
-			selectedPresetName = pName
-			UpdateActivePresetBadge()
-			RefreshPresetListUI()
-		end))
-	end
+		for idx, pName in ipairs(items) do
+			local pLower = string.lower(pName)
+			local isSelected = (selLower ~= "" and selLower == pLower)
+			local isActive = (activeLower ~= "" and activeLower == pLower)
+			local rowBtn = I_n("TextButton")
+			rowBtn.LayoutOrder = idx
+			rowBtn.Size = UDim2.new(1, -4, 0, 28)
+			rowBtn.BackgroundColor3 = isSelected and Color3.fromRGB(52, 72, 110) or Color3.fromRGB(34, 34, 38)
+			rowBtn.TextColor3 = isSelected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 215, 220)
+			rowBtn.Font = isSelected and Enum.Font.SourceSansBold or Enum.Font.SourceSans
+			rowBtn.TextSize = 13
+			rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+			rowBtn.Text = "  " .. pName .. (isActive and "  [적용 중]" or "")
+			rowBtn.Parent = presetListScroll
+			I_n("UICorner", rowBtn).CornerRadius = UDim.new(0, 4)
+
+			rowBtn.Activated:Connect(function()
+				if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
+				selectedPresetName = pName
+				UpdateActivePresetBadge()
+				RefreshPresetListUI()
+			end)
+		end
+	end)
+
+	isRefreshingList = false
 end
 
 local cBF = I_n("Frame")
