@@ -21,7 +21,7 @@ if setInit then
 		setInit.AutoPickup = true
 	end
 	if setInit.AmmoAttackDelay == nil then
-		setInit.AmmoAttackDelay = 0 -- 기본 0초: 공허에서 총알 먹자마자 바로 공격
+		setInit.AmmoAttackDelay = 0
 	end
 end
 
@@ -185,7 +185,6 @@ local function FindNearestHealDrop(hrp)
 	return nil, "드롭 폴더 내 힐 아이템 없음"
 end
 
--- 공허 구간 총알 픽업은 드롭 폴더만 빠르게 검사해 불필요한 스캔 부하 방지
 local function FindNearestAmmoDrop(hrp)
 	if not hrp then return nil, "HRP 없음" end
 
