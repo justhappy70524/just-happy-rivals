@@ -8,11 +8,8 @@ local TweenService = game:GetService("TweenService")
 
 local LP = Players.LocalPlayer
 local m_cl, m_f = math.clamp, math.floor
-local t_i, t_f, t_c, t_s = table.insert, table.find, table.clear, table.sort
+local t_i, t_f = table.insert, table.find
 local I_n = Instance.new
-
-local PRESET_DIR = "Just_Happy Premium/Presets"
-local GLOBAL_AUTO_FILE = "Just_Happy Premium/GlobalAutoLoad.json"
 
 Ctx.Set = Ctx.Set or {}
 for k, v in pairs(Ctx.DefaultSet or {}) do
@@ -71,59 +68,143 @@ local ThemeColors = {
 }
 local ThemeElements = { Sliders = {}, Toggles = {} }
 local UI_Texts = {}
-local SyncCallbacks = {}
+local UI_SyncCallbacks = {}
 local pXB, pYB = nil, nil
 
-local presetList = {}
-local selectedPresetName = nil
-local activePresetName = nil
+local PRESET_DIR = "Just_Happy Premium/Presets"
+local GLOBAL_AUTO_PATH = "Just_Happy Premium/GlobalAutoLoad.json"
+
+local selectedPresetName = ""
+local presetListScroll = nil
 local presetStatusLabel = nil
-local presetScrollFrame = nil
-local presetListLayout = nil
-local presetListPadding = nil
-local autoTargetBtn = nil
-local newPresetNameBox = nil
+local activePresetLabel = nil
+local presetNameBox = nil
+local RefreshPresetListUI = nil
 
 local function SetPresetStatus(msg, isError)
-	local text = tostring(msg or "")
-	Ctx.LastPresetStatus = text
-	if Ctx.SetBottomStatus then
-		pcall(Ctx.SetBottomStatus, "[프리셋] " .. text, isError and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(140, 240, 180))
-	end
 	if presetStatusLabel and presetStatusLabel.Parent then
-		presetStatusLabel.Text = text
-		presetStatusLabel.TextColor3 = isError and Color3.fromRGB(255, 115, 115) or Color3.fromRGB(150, 245, 185)
+		presetStatusLabel.Text = tostring(msg or "")
+		presetStatusLabel.TextColor3 = isError and Color3.fromRGB(255, 105, 105) or Color3.fromRGB(165, 235, 185)
+	end
+	if Ctx.SetBottomStatus then
+		pcall(Ctx.SetBottomStatus, tostring(msg or ""), isError and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(150, 240, 180))
+	end
+end
+
+local function UpdateActivePresetBadge()
+	if activePresetLabel and activePresetLabel.Parent then
+		local cur = (Set.Visuals and Set.Visuals.ActivePresetName) or ""
+		if cur ~= "" then
+			activePresetLabel.Text = "적용 중: " .. cur .. (selectedPresetName ~= "" and ("  |  선택: " .. selectedPresetName) or "")
+		else
+			activePresetLabel.Text = "적용 중: 없음" .. (selectedPresetName ~= "" and ("  |  선택: " .. selectedPresetName) or "")
+		end
 	end
 end
 
 local function SanitizePresetName(raw)
 	local s = tostring(raw or "")
 	s = string.gsub(s, "^%s*(.-)%s*$", "%1")
-	s = string.gsub(s, "[\\/:*?\"<>|]", "")
+	s = string.gsub(s, '[\\/:*?"<>|]', "")
 	s = string.gsub(s, "%.json$", "")
 	s = string.gsub(s, "^%s*(.-)%s*$", "%1")
 	return s
-end
-
-local function EnsurePresetDirs()
-	if not makefolder then
-		return false, "파일 생성(makefolder) 미지원 환경"
-	end
-	local ok1, err1 = pcall(function() makefolder("Just_Happy Premium") end)
-	if not ok1 then
-		return false, "폴더 생성 실패: " .. tostring(err1)
-	end
-	local ok2, err2 = pcall(function() makefolder(PRESET_DIR) end)
-	if not ok2 then
-		return false, "프리셋 폴더 생성 실패: " .. tostring(err2)
-	end
-	return true, nil
 end
 
 local function GetPresetFilePath(presetName)
 	local clean = SanitizePresetName(presetName)
 	if clean == "" then return nil end
 	return PRESET_DIR .. "/" .. clean .. ".json"
+end
+
+local function EnsurePresetDirs()
+	if not makefolder then
+		return false, "파일 폴더 생성 API(makefolder) 미지원"
+	end
+	local ok1 = pcall(makefolder, "Just_Happy Premium")
+	local ok2 = pcall(makefolder, PRESET_DIR)
+	if not ok1 and not ok2 then
+		return false, "프리셋 폴더 생성 실패"
+	end
+	return true, nil
+end
+
+local function SaveGlobalAutoState(enabled, presetName)
+	if not writefile then
+		return false, "writefile 미지원으로 전체 자동 불러오기 저장 실패"
+	end
+	local okDir, dirErr = EnsurePresetDirs()
+	if not okDir then
+		return false, dirErr
+	end
+	local payload = {
+		Enabled = (enabled == true),
+		PresetName = SanitizePresetName(presetName or "")
+	}
+	local okEnc, encoded = pcall(function()
+		return HttpService:JSONEncode(payload)
+	end)
+	if not okEnc or type(encoded) ~= "string" then
+		return false, "자동 불러오기 데이터 인코딩 실패"
+	end
+	local okW, errW = pcall(writefile, GLOBAL_AUTO_PATH, encoded)
+	if not okW then
+		return false, "자동 불러오기 파일 쓰기 실패: " .. tostring(errW)
+	end
+	return true, nil
+end
+
+local function LoadGlobalAutoState()
+	if not (isfile and readfile) then
+		return false, nil
+	end
+	local okExists, exists = pcall(isfile, GLOBAL_AUTO_PATH)
+	if not okExists or not exists then
+		return false, nil
+	end
+	local okRead, raw = pcall(readfile, GLOBAL_AUTO_PATH)
+	if not okRead or type(raw) ~= "string" or raw == "" then
+		return false, nil
+	end
+	local okDec, decoded = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if okDec and type(decoded) == "table" then
+		return true, decoded
+	end
+	return false, nil
+end
+
+local function ListSavedPresets()
+	local names = {}
+	if not (listfiles and isfile) then
+		return names
+	end
+	local okList, files = pcall(listfiles, PRESET_DIR)
+	if not okList or type(files) ~= "table" then
+		return names
+	end
+	for _, fullPath in ipairs(files) do
+		local str = tostring(fullPath or "")
+		local isDir = false
+		if isfolder then
+			local okDir, dRes = pcall(isfolder, str)
+			if okDir and dRes == true then isDir = true end
+		end
+		if not isDir then
+			local baseName = string.match(str, "([^/\\]+)$") or str
+			if string.sub(string.lower(baseName), -5) == ".json" then
+				local pName = string.sub(baseName, 1, -6)
+				if pName ~= "" then
+					t_i(names, pName)
+				end
+			end
+		end
+	end
+	table.sort(names, function(a, b)
+		return string.lower(a) < string.lower(b)
+	end)
+	return names
 end
 
 local function RefreshLanguage()
@@ -134,96 +215,68 @@ local function RefreshLanguage()
 			item.object.Text = "   " .. (dict[item.key] or item.key)
 		elseif item.isWhitelist then
 			item.object.Text = (dict.Whitelist or "Whitelist ") .. item.index
-		elseif item.isPlaceholder then
-			item.object.PlaceholderText = dict[item.key] or item.key
 		else
 			item.object.Text = dict[item.key] or item.key
 		end
 	end
 end
 
-local function NormalizeAndValidateSet(tbl)
-	if type(tbl) ~= "table" then
-		return false, "유효하지 않은 설정 테이블"
+local function SyncAllUIControls()
+	for _, cb in ipairs(UI_SyncCallbacks) do
+		if type(cb) == "function" then
+			pcall(cb)
+		end
 	end
-	for k, v in pairs(tbl) do
-		if type(v) == "table" and Set[k] then
+	if pXB and pYB and Set.Visuals then
+		pXB.Text = tostring(Set.Visuals.ProfileX or 15)
+		pYB.Text = tostring(Set.Visuals.ProfileY or 45)
+	end
+	UpdateActivePresetBadge()
+	RefreshLanguage()
+	if Ctx.UpdateUI then
+		pcall(Ctx.UpdateUI)
+	end
+end
+
+local function NormalizeAndApplyDecodedSet(decoded, presetName)
+	if type(decoded) ~= "table" then
+		return false, "설정 파일 형식이 올바르지 않음"
+	end
+
+	local def = Ctx.DefaultSet or {}
+	for k, v in pairs(def) do
+		if type(v) == "table" then
+			Set[k] = Set[k] or {}
+			local srcSub = (type(decoded[k]) == "table") and decoded[k] or {}
 			for sK, sV in pairs(v) do
-				Set[k][sK] = (type(sV) == "table") and table.clone(sV) or sV
+				if srcSub[sK] ~= nil then
+					Set[k][sK] = (type(sV) == "table" and type(srcSub[sK]) == "table") and table.clone(srcSub[sK]) or srcSub[sK]
+				else
+					Set[k][sK] = (type(sV) == "table") and table.clone(sV) or sV
+				end
 			end
+		elseif decoded[k] ~= nil then
+			Set[k] = decoded[k]
 		else
 			Set[k] = v
 		end
 	end
 
-	Set.Combat = Set.Combat or {}
-	Set.Matchmaking = Set.Matchmaking or {}
-	Set.Movement = Set.Movement or {}
-	Set.Teleport = Set.Teleport or {}
-	Set.Visuals = Set.Visuals or {}
 	Set.Unloaded = false
-
 	if type(Set.Combat.Whitelist) ~= "table" then
 		Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
-	else
-		for i = 1, 10 do
-			if Set.Combat.Whitelist[i] == nil then
-				Set.Combat.Whitelist[i] = ""
-			else
-				Set.Combat.Whitelist[i] = tostring(Set.Combat.Whitelist[i])
-			end
-		end
 	end
-
 	if not Set.Combat.FireMouseButton then Set.Combat.FireMouseButton = "Left" end
 	if not Set.Combat.TargetPriority then Set.Combat.TargetPriority = "Closest" end
 	if Set.Combat.BackstabAssist == nil then Set.Combat.BackstabAssist = true end
 	if not Set.Combat.HitboxScale then Set.Combat.HitboxScale = 1.0 end
-	if not Set.Combat.TargetPart then Set.Combat.TargetPart = "Head" end
-	if Set.Combat.AutoPickWeapons == nil then Set.Combat.AutoPickWeapons = false end
-
-	if not Set.Matchmaking.Mode then Set.Matchmaking.Mode = "1v1" end
-	if Set.Matchmaking.AutoJoin == nil then Set.Matchmaking.AutoJoin = false end
-
-	if Set.Movement.NoclipEnabled == nil then Set.Movement.NoclipEnabled = false end
-	if Set.Movement.AutoRespawn == nil then Set.Movement.AutoRespawn = false end
-	if Set.Movement.AutoWeaponSwitch == nil then Set.Movement.AutoWeaponSwitch = false end
-	if not Set.Movement.WeaponSlotIndex then Set.Movement.WeaponSlotIndex = "1" end
-	if Set.Movement.PoseEnabled == nil then Set.Movement.PoseEnabled = false end
-	if not Set.Movement.PoseMode then Set.Movement.PoseMode = "Flip" end
-	if not Set.Movement.PoseSpeed then Set.Movement.PoseSpeed = 1 end
-
-	if Set.Teleport.TargetPlayerName == nil then Set.Teleport.TargetPlayerName = "" end
-	if Set.Teleport.LoopTPTo == nil then Set.Teleport.LoopTPTo = false end
 	if not Set.Teleport.FacingMode then Set.Teleport.FacingMode = "None" end
-	if Set.Teleport.AutoEnemyTP == nil then Set.Teleport.AutoEnemyTP = false end
-	if Set.Teleport.OrbitTP == nil then Set.Teleport.OrbitTP = false end
-	if Set.Teleport.XOffset == nil then Set.Teleport.XOffset = 0 end
-	if Set.Teleport.YOffset == nil then Set.Teleport.YOffset = 0 end
-	if Set.Teleport.ZOffset == nil then Set.Teleport.ZOffset = 3 end
-	if Set.Teleport.OrbitRadius == nil then Set.Teleport.OrbitRadius = 7 end
-	if Set.Teleport.OrbitHeight == nil then Set.Teleport.OrbitHeight = 10 end
-	if Set.Teleport.OrbitSpeed == nil then Set.Teleport.OrbitSpeed = 25 end
-	if Set.Teleport.HemiTPEnabled == nil then Set.Teleport.HemiTPEnabled = false end
-	if not Set.Teleport.HemiRadius then Set.Teleport.HemiRadius = 5000 end
-	if not Set.Teleport.HemiCenterY then Set.Teleport.HemiCenterY = 400 end
-	if Set.Teleport.HemiShootDelay == nil then Set.Teleport.HemiShootDelay = 0.5 end
-	if Set.Teleport.HemiAutoShoot == nil then Set.Teleport.HemiAutoShoot = true end
-	if Set.Teleport.HemiAttackTime == nil then Set.Teleport.HemiAttackTime = 3 end
-	if Set.Teleport.HemiVoidTime == nil then Set.Teleport.HemiVoidTime = 2 end
-	if Set.Teleport.VoidSpinSpeed == nil then Set.Teleport.VoidSpinSpeed = 7 end
-	if Set.Teleport.HemiTargetName == nil then Set.Teleport.HemiTargetName = "" end
-	if Set.Teleport.HemiOffsetDist == nil then Set.Teleport.HemiOffsetDist = 0.5 end
-	if Set.Teleport.MultiTPEnabled == nil then Set.Teleport.MultiTPEnabled = false end
-	if not Set.Teleport.MultiTPSpeed then Set.Teleport.MultiTPSpeed = 5 end
-
 	local w = Ctx.Weapons or {}
 	if w.Primary and not t_f(w.Primary, Set.Combat.WeaponSlot1) then Set.Combat.WeaponSlot1 = "Assault Rifle" end
 	if w.Secondary and not t_f(w.Secondary, Set.Combat.WeaponSlot2) then Set.Combat.WeaponSlot2 = "Handgun" end
 	if w.Melee and not t_f(w.Melee, Set.Combat.WeaponSlot3) then Set.Combat.WeaponSlot3 = "Fists" end
 	if w.Utility and not t_f(w.Utility, Set.Combat.WeaponSlot4) then Set.Combat.WeaponSlot4 = "Grenade" end
-
-	if Set.Visuals.ESPEnabled == nil then Set.Visuals.ESPEnabled = false end
+	if not Set.Visuals.Language then Set.Visuals.Language = "KO" end
 	if Set.Visuals.ESPTeamEnabled == nil then Set.Visuals.ESPTeamEnabled = true end
 	if not Set.Visuals.ESPTeamColor then Set.Visuals.ESPTeamColor = "Blue" end
 	if Set.Visuals.ESPEnemyEnabled == nil then Set.Visuals.ESPEnemyEnabled = true end
@@ -232,343 +285,255 @@ local function NormalizeAndValidateSet(tbl)
 	if not Set.Visuals.ESPLobbyColor then Set.Visuals.ESPLobbyColor = "Black" end
 	if Set.Visuals.ESPShowHP == nil then Set.Visuals.ESPShowHP = false end
 	if Set.Visuals.ESPShowDist == nil then Set.Visuals.ESPShowDist = false end
-	if Set.Visuals.CrosshairEnabled == nil then Set.Visuals.CrosshairEnabled = false end
-	if not Set.Visuals.CrosshairSpeed then Set.Visuals.CrosshairSpeed = 4 end
-	if Set.Visuals.ProfileVisible == nil then Set.Visuals.ProfileVisible = true end
-	if Set.Visuals.ProfileX == nil then Set.Visuals.ProfileX = 15 end
-	if Set.Visuals.ProfileY == nil then Set.Visuals.ProfileY = 45 end
-	if not Set.Visuals.ThemeColor then Set.Visuals.ThemeColor = "Green" end
-	if Set.Visuals.AutoScriptLoad == nil then Set.Visuals.AutoScriptLoad = true end
-	if not Set.Visuals.Language then Set.Visuals.Language = "KO" end
-	if Set.Visuals.GlobalAutoLoadPreset == nil then Set.Visuals.GlobalAutoLoadPreset = false end
-	if Set.Visuals.GlobalAutoLoadTarget == nil then Set.Visuals.GlobalAutoLoadTarget = "" end
+	if not Set.Teleport.MultiTPSpeed then Set.Teleport.MultiTPSpeed = 5 end
+	if Set.Teleport.HemiShootDelay == nil then Set.Teleport.HemiShootDelay = 0.5 end
+	if Set.Teleport.HemiAutoShoot == nil then Set.Teleport.HemiAutoShoot = true end
+	if Set.Teleport.HemiAttackTime == nil then Set.Teleport.HemiAttackTime = 3 end
+	if Set.Teleport.HemiVoidTime == nil then Set.Teleport.HemiVoidTime = 2 end
+	if Set.Teleport.VoidSpinSpeed == nil then Set.Teleport.VoidSpinSpeed = 7 end
+	if Set.Teleport.HemiOffsetDist == nil then Set.Teleport.HemiOffsetDist = 0.5 end
+	if Set.Movement.PoseEnabled == nil then Set.Movement.PoseEnabled = false end
+	if not Set.Movement.PoseMode then Set.Movement.PoseMode = "Flip" end
+	if not Set.Movement.PoseSpeed then Set.Movement.PoseSpeed = 1 end
 
-	return true, nil
-end
-
-local function SaveGlobalAutoLoadConfig()
-	if not writefile then
-		return false, "writefile 미지원 환경"
-	end
-	local okDir, dirErr = EnsurePresetDirs()
-	if not okDir then
-		return false, dirErr
-	end
-	local payload = {
-		enabled = (Set.Visuals and Set.Visuals.GlobalAutoLoadPreset == true),
-		target = tostring((Set.Visuals and Set.Visuals.GlobalAutoLoadTarget) or "")
-	}
-	local okEnc, encoded = pcall(function()
-		return HttpService:JSONEncode(payload)
-	end)
-	if not okEnc or type(encoded) ~= "string" then
-		return false, "자동 로드 설정 인코딩 실패"
-	end
-	local okWrite, writeErr = pcall(function()
-		writefile(GLOBAL_AUTO_FILE, encoded)
-	end)
-	if not okWrite then
-		return false, "자동 로드 파일 저장 실패: " .. tostring(writeErr)
-	end
-	return true, nil
-end
-
-local function LoadGlobalAutoLoadConfig()
-	if not isfile or not readfile then return end
-	if not isfile(GLOBAL_AUTO_FILE) then return end
-	local okRead, raw = pcall(function() return readfile(GLOBAL_AUTO_FILE) end)
-	if not okRead or type(raw) ~= "string" or raw == "" then return end
-	local okDec, dec = pcall(function() return HttpService:JSONDecode(raw) end)
-	if okDec and type(dec) == "table" then
-		Set.Visuals.GlobalAutoLoadPreset = (dec.enabled == true)
-		Set.Visuals.GlobalAutoLoadTarget = tostring(dec.target or "")
-	end
-end
-
-local function SyncAllUI()
-	for _, fn in ipairs(SyncCallbacks) do
-		pcall(fn)
-	end
-	RefreshLanguage()
-	if Ctx.UpdateUI then
-		pcall(Ctx.UpdateUI)
-	end
-end
-
-local function ScanPresetFiles()
-	t_c(presetList)
-	if not listfiles or not isfile then
-		return false, "listfiles/isfile 미지원 환경"
-	end
-	local okDir, dirErr = EnsurePresetDirs()
-	if not okDir then
-		return false, dirErr
-	end
-	local okList, files = pcall(function()
-		return listfiles(PRESET_DIR)
-	end)
-	if not okList or type(files) ~= "table" then
-		return false, "프리셋 목록 조회 실패: " .. tostring(files)
+	local hasAuto, autoData = LoadGlobalAutoState()
+	if hasAuto and type(autoData) == "table" then
+		Set.Visuals.AutoScriptLoad = (autoData.Enabled == true)
+	elseif Set.Visuals.AutoScriptLoad == nil then
+		Set.Visuals.AutoScriptLoad = true
 	end
 
-	for _, fullPath in ipairs(files) do
-		local pathStr = tostring(fullPath)
-		local okCheck, exists = pcall(function() return isfile(pathStr) end)
-		if okCheck and exists then
-			local baseName = string.match(pathStr, "([^/\\]+)$") or pathStr
-			if string.sub(string.lower(baseName), -5) == ".json" then
-				local pName = SanitizePresetName(string.sub(baseName, 1, -6))
-				if pName ~= "" and not t_f(presetList, pName) then
-					t_i(presetList, pName)
-				end
-			end
+	if presetName and presetName ~= "" then
+		Set.Visuals.ActivePresetName = presetName
+		selectedPresetName = presetName
+		if Set.Visuals.AutoScriptLoad == true then
+			SaveGlobalAutoState(true, presetName)
 		end
 	end
-	t_s(presetList, function(a, b)
-		return string.lower(a) < string.lower(b)
-	end)
+
 	return true, nil
 end
 
-local RebuildPresetScrollList
-
-local function UpdateAutoLoadTargetButton()
-	if not autoTargetBtn or not autoTargetBtn.Parent then return end
-	local curTarget = tostring((Set.Visuals and Set.Visuals.GlobalAutoLoadTarget) or "")
-	if curTarget == "" then
-		autoTargetBtn.Text = "[전체 자동 대상] 없음 (클릭 변경)"
-	else
-		autoTargetBtn.Text = "[전체 자동 대상] " .. curTarget
+local function WritePresetData(presetName)
+	if not writefile then
+		return false, "파일 쓰기(writefile) 미지원"
 	end
+	local clean = SanitizePresetName(presetName)
+	if clean == "" then
+		return false, "유효한 프리셋 이름을 입력해 주세요"
+	end
+	local path = GetPresetFilePath(clean)
+	if not path then
+		return false, "프리셋 파일 경로 생성 실패"
+	end
+	local okDir, dirErr = EnsurePresetDirs()
+	if not okDir then
+		return false, dirErr
+	end
+
+	local okEnc, encoded = pcall(function()
+		return HttpService:JSONEncode(Set)
+	end)
+	if not okEnc or type(encoded) ~= "string" then
+		return false, "설정 JSON 직렬화 실패"
+	end
+
+	local okW, errW = pcall(writefile, path, encoded)
+	if not okW then
+		return false, "파일 저장 실패: " .. tostring(errW)
+	end
+	return true, clean
 end
 
 local function CreateNewPreset(rawName)
-	local cleanName = SanitizePresetName(rawName)
-	if cleanName == "" then
-		SetPresetStatus("실패: 프리셋 이름을 입력해 주세요.", true)
+	local clean = SanitizePresetName(rawName)
+	if clean == "" then
+		SetPresetStatus("실패: 프리셋 이름이 비어 있습니다", true)
 		return false
 	end
-	if not writefile or not isfile then
-		SetPresetStatus("실패: 파일 입출력 API를 사용할 수 없습니다.", true)
-		return false
-	end
-	local okDir, dirErr = EnsurePresetDirs()
-	if not okDir then
-		SetPresetStatus("실패: " .. tostring(dirErr), true)
-		return false
-	end
-
-	ScanPresetFiles()
-	local path = GetPresetFilePath(cleanName)
+	local path = GetPresetFilePath(clean)
 	if not path then
-		SetPresetStatus("실패: 잘못된 프리셋 이름입니다.", true)
+		SetPresetStatus("실패: 잘못된 프리셋 이름입니다", true)
 		return false
 	end
-
-	-- 동명이인(중복 이름) 생성 차단
-	if t_f(presetList, cleanName) ~= nil or isfile(path) then
-		SetPresetStatus("실패: 이미 '" .. cleanName .. "' 이름의 프리셋이 존재합니다. (중복 생성 불가)", true)
-		return false
-	end
-
-	local okEnc, encoded = pcall(function()
-		return HttpService:JSONEncode(Set)
-	end)
-	if not okEnc or type(encoded) ~= "string" then
-		SetPresetStatus("실패: 설정 데이터를 직렬화할 수 없습니다.", true)
-		return false
-	end
-
-	local okWrite, writeErr = pcall(function()
-		writefile(path, encoded)
-	end)
-	if not okWrite then
-		SetPresetStatus("실패: 파일 쓰기 오류 (" .. tostring(writeErr) .. ")", true)
-		return false
-	end
-
-	selectedPresetName = cleanName
-	activePresetName = cleanName
-	if newPresetNameBox then
-		newPresetNameBox.Text = ""
-	end
-	RebuildPresetScrollList()
-	SetPresetStatus("생성 완료: '" .. cleanName .. "'", false)
-	return true
-end
-
-local function OverwriteSelectedPreset()
-	local targetName = SanitizePresetName(selectedPresetName or activePresetName)
-	if targetName == "" then
-		SetPresetStatus("실패: 수정할 프리셋을 목록에서 먼저 선택해 주세요.", true)
-		return false
-	end
-	if not writefile or not isfile then
-		SetPresetStatus("실패: 파일 입출력 API를 사용할 수 없습니다.", true)
-		return false
-	end
-	local okDir, dirErr = EnsurePresetDirs()
-	if not okDir then
-		SetPresetStatus("실패: " .. tostring(dirErr), true)
-		return false
-	end
-	local path = GetPresetFilePath(targetName)
-	if not path or not isfile(path) then
-		SetPresetStatus("실패: '" .. targetName .. "' 파일을 찾을 수 없습니다.", true)
-		return false
-	end
-
-	local okEnc, encoded = pcall(function()
-		return HttpService:JSONEncode(Set)
-	end)
-	if not okEnc or type(encoded) ~= "string" then
-		SetPresetStatus("실패: 설정 데이터를 직렬화할 수 없습니다.", true)
-		return false
-	end
-
-	local okWrite, writeErr = pcall(function()
-		writefile(path, encoded)
-	end)
-	if not okWrite then
-		SetPresetStatus("실패: 덮어쓰기 저장 오류 (" .. tostring(writeErr) .. ")", true)
-		return false
-	end
-
-	activePresetName = targetName
-	RebuildPresetScrollList()
-	SetPresetStatus("수정 저장 완료: '" .. targetName .. "'", false)
-	return true
-end
-
-local function LoadPresetByName(rawName, isAutoStart)
-	local targetName = SanitizePresetName(rawName or selectedPresetName)
-	if targetName == "" then
-		if not isAutoStart then
-			SetPresetStatus("실패: 불러올 프리셋을 목록에서 먼저 선택해 주세요.", true)
+	if isfile then
+		local okEx, exists = pcall(isfile, path)
+		if okEx and exists == true then
+			SetPresetStatus("실패: 이미 같은 이름('" .. clean .. "')의 프리셋이 있습니다 (동명이인 생성 불가)", true)
+			return false
 		end
-		return false
 	end
-	if not isfile or not readfile then
-		SetPresetStatus("실패: 파일 읽기 API를 사용할 수 없습니다.", true)
-		return false
-	end
-	local path = GetPresetFilePath(targetName)
-	if not path or not isfile(path) then
-		SetPresetStatus("실패: '" .. targetName .. "' 파일이 존재하지 않습니다.", true)
+
+	local okSave, resOrErr = WritePresetData(clean)
+	if not okSave then
+		SetPresetStatus("실패: " .. tostring(resOrErr), true)
 		return false
 	end
 
-	local okRead, rawContent = pcall(function()
-		return readfile(path)
-	end)
-	if not okRead or type(rawContent) ~= "string" or rawContent == "" then
-		SetPresetStatus("실패: '" .. targetName .. "' 파일을 읽을 수 없습니다.", true)
-		return false
+	Set.Visuals.ActivePresetName = clean
+	selectedPresetName = clean
+	if Set.Visuals.AutoScriptLoad == true then
+		SaveGlobalAutoState(true, clean)
 	end
-
-	local okDecode, decoded = pcall(function()
-		return HttpService:JSONDecode(rawContent)
-	end)
-	if not okDecode or type(decoded) ~= "table" then
-		SetPresetStatus("실패: '" .. targetName .. "' JSON 데이터가 손상되었습니다.", true)
-		return false
+	if presetNameBox then
+		presetNameBox.Text = ""
 	end
-
-	local okNorm, normErr = NormalizeAndValidateSet(decoded)
-	if not okNorm then
-		SetPresetStatus("실패: 설정 반영 오류 (" .. tostring(normErr) .. ")", true)
-		return false
+	if RefreshPresetListUI then
+		RefreshPresetListUI()
 	end
-
-	selectedPresetName = targetName
-	activePresetName = targetName
-	SyncAllUI()
-	if Ctx.QueueTeleport then
-		pcall(Ctx.QueueTeleport)
-	end
-	RebuildPresetScrollList()
-	if isAutoStart then
-		SetPresetStatus("전체 자동 불러오기 완료: '" .. targetName .. "'", false)
-	else
-		SetPresetStatus("불러오기 완료: '" .. targetName .. "'", false)
-	end
-	return true
-end
-
-local function DeleteSelectedPreset()
-	local targetName = SanitizePresetName(selectedPresetName)
-	if targetName == "" then
-		SetPresetStatus("실패: 삭제할 프리셋을 목록에서 먼저 선택해 주세요.", true)
-		return false
-	end
-	if not delfile or not isfile then
-		SetPresetStatus("실패: 파일 삭제(delfile) API를 사용할 수 없습니다.", true)
-		return false
-	end
-	local path = GetPresetFilePath(targetName)
-	if not path or not isfile(path) then
-		SetPresetStatus("실패: '" .. targetName .. "' 파일이 이미 없거나 경로가 잘못되었습니다.", true)
-		return false
-	end
-
-	local okDel, delErr = pcall(function()
-		delfile(path)
-	end)
-	if not okDel then
-		SetPresetStatus("실패: 삭제 오류 (" .. tostring(delErr) .. ")", true)
-		return false
-	end
-
-	if activePresetName == targetName then
-		activePresetName = nil
-	end
-	if Set.Visuals and Set.Visuals.GlobalAutoLoadTarget == targetName then
-		Set.Visuals.GlobalAutoLoadTarget = ""
-		SaveGlobalAutoLoadConfig()
-	end
-	selectedPresetName = nil
-
-	ScanPresetFiles()
-	if #presetList > 0 then
-		selectedPresetName = presetList[1]
-	end
-	RebuildPresetScrollList()
-	UpdateAutoLoadTargetButton()
-	SetPresetStatus("삭제 완료: '" .. targetName .. "'", false)
+	UpdateActivePresetBadge()
+	SetPresetStatus("생성 완료: '" .. clean .. "'", false)
 	return true
 end
 
 local function SvC()
-	if selectedPresetName and SanitizePresetName(selectedPresetName) ~= "" then
-		return OverwriteSelectedPreset()
+	local targetName = SanitizePresetName(selectedPresetName)
+	if targetName == "" then
+		targetName = SanitizePresetName(Set.Visuals and Set.Visuals.ActivePresetName)
 	end
-	local typed = newPresetNameBox and SanitizePresetName(newPresetNameBox.Text) or ""
-	if typed ~= "" then
-		return CreateNewPreset(typed)
+	if targetName == "" then
+		SetPresetStatus("실패: 수정 저장할 프리셋을 먼저 선택해 주세요", true)
+		return false
 	end
-	SetPresetStatus("실패: 새 프리셋 이름을 입력하거나 기존 프리셋을 선택해 주세요.", true)
-	return false
+
+	local path = GetPresetFilePath(targetName)
+	if not path or not (isfile and pcall(isfile, path) and isfile(path)) then
+		SetPresetStatus("실패: '" .. targetName .. "' 파일이 존재하지 않습니다", true)
+		return false
+	end
+
+	local okSave, resOrErr = WritePresetData(targetName)
+	if not okSave then
+		SetPresetStatus("실패: " .. tostring(resOrErr), true)
+		return false
+	end
+
+	Set.Visuals.ActivePresetName = targetName
+	selectedPresetName = targetName
+	if Set.Visuals.AutoScriptLoad == true then
+		SaveGlobalAutoState(true, targetName)
+	end
+	if RefreshPresetListUI then
+		RefreshPresetListUI()
+	end
+	UpdateActivePresetBadge()
+	SetPresetStatus("수정 저장 완료: '" .. targetName .. "'", false)
+	return true
+end
+
+local function LoadPresetByName(targetName, silentInitial)
+	local clean = SanitizePresetName(targetName)
+	if clean == "" then
+		if not silentInitial then
+			SetPresetStatus("실패: 불러올 프리셋이 선택되지 않았습니다", true)
+		end
+		return false
+	end
+
+	local path = GetPresetFilePath(clean)
+	if not path or not (isfile and readfile) then
+		if not silentInitial then
+			SetPresetStatus("실패: 파일 읽기 API(isfile/readfile) 미지원", true)
+		end
+		return false
+	end
+
+	local okEx, exists = pcall(isfile, path)
+	if not okEx or not exists then
+		if not silentInitial then
+			SetPresetStatus("실패: '" .. clean .. "' 파일을 찾을 수 없습니다", true)
+		end
+		return false
+	end
+
+	local okRead, raw = pcall(readfile, path)
+	if not okRead or type(raw) ~= "string" or raw == "" then
+		if not silentInitial then
+			SetPresetStatus("실패: '" .. clean .. "' 파일 읽기 오류", true)
+		end
+		return false
+	end
+
+	local okDec, decoded = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not okDec or type(decoded) ~= "table" then
+		if not silentInitial then
+			SetPresetStatus("실패: '" .. clean .. "' JSON 파싱 실패(손상된 파일)", true)
+		end
+		return false
+	end
+
+	local okApply, applyErr = NormalizeAndApplyDecodedSet(decoded, clean)
+	if not okApply then
+		if not silentInitial then
+			SetPresetStatus("실패: " .. tostring(applyErr), true)
+		end
+		return false
+	end
+
+	SyncAllUIControls()
+	if RefreshPresetListUI then
+		RefreshPresetListUI()
+	end
+	if not silentInitial then
+		SetPresetStatus("불러오기 완료: '" .. clean .. "'", false)
+	end
+	return true
 end
 
 local function LdC()
-	if selectedPresetName and SanitizePresetName(selectedPresetName) ~= "" then
-		return LoadPresetByName(selectedPresetName, false)
+	local target = SanitizePresetName(selectedPresetName)
+	if target == "" then
+		target = SanitizePresetName(Set.Visuals and Set.Visuals.ActivePresetName)
 	end
-	if activePresetName and SanitizePresetName(activePresetName) ~= "" then
-		return LoadPresetByName(activePresetName, false)
-	end
-	SetPresetStatus("실패: 불러올 프리셋을 목록에서 선택해 주세요.", true)
-	return false
+	return LoadPresetByName(target, false)
 end
 
-LoadGlobalAutoLoadConfig()
-ScanPresetFiles()
-if #presetList > 0 then
-	if Set.Visuals.GlobalAutoLoadTarget ~= "" and t_f(presetList, Set.Visuals.GlobalAutoLoadTarget) then
-		selectedPresetName = Set.Visuals.GlobalAutoLoadTarget
-	else
-		selectedPresetName = presetList[1]
+local function DeleteSelectedPreset()
+	local clean = SanitizePresetName(selectedPresetName)
+	if clean == "" then
+		SetPresetStatus("실패: 삭제할 프리셋을 목록에서 선택해 주세요", true)
+		return false
 	end
+	local path = GetPresetFilePath(clean)
+	if not path or not delfile then
+		SetPresetStatus("실패: 파일 삭제 API(delfile) 미지원", true)
+		return false
+	end
+	if isfile then
+		local okEx, exists = pcall(isfile, path)
+		if not okEx or not exists then
+			SetPresetStatus("실패: '" .. clean .. "' 파일이 이미 없습니다", true)
+			if RefreshPresetListUI then RefreshPresetListUI() end
+			return false
+		end
+	end
+
+	local okDel, errDel = pcall(delfile, path)
+	if not okDel then
+		SetPresetStatus("실패: '" .. clean .. "' 삭제 오류 (" .. tostring(errDel) .. ")", true)
+		return false
+	end
+
+	if selectedPresetName == clean then
+		selectedPresetName = ""
+	end
+	if Set.Visuals and Set.Visuals.ActivePresetName == clean then
+		Set.Visuals.ActivePresetName = ""
+	end
+
+	local hasAuto, autoData = LoadGlobalAutoState()
+	if hasAuto and type(autoData) == "table" and SanitizePresetName(autoData.PresetName) == clean then
+		SaveGlobalAutoState(Set.Visuals and Set.Visuals.AutoScriptLoad == true, "")
+	end
+
+	if RefreshPresetListUI then
+		RefreshPresetListUI()
+	end
+	UpdateActivePresetBadge()
+	SetPresetStatus("삭제 완료: '" .. clean .. "'", false)
+	return true
 end
 
 local TabButtons = {}
@@ -593,17 +558,10 @@ local function UpdUIFunc()
 			end
 		end
 		for _, tog in ipairs(ThemeElements.Toggles) do
-			if tog.bg and tog.bg.Parent then
-				local isOn = tog.stateFunc()
-				TweenService:Create(tog.bg, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
-					BackgroundColor3 = isOn and accent or Color3.fromRGB(45, 45, 45)
-				}):Play()
+			if tog.bg and tog.bg.Parent and tog.stateFunc() then
+				TweenService:Create(tog.bg, TweenInfo.new(0.3, Enum.EasingStyle.Quad), { BackgroundColor3 = accent }):Play()
 			end
 		end
-		if presetScrollFrame then
-			presetScrollFrame.ScrollBarImageColor3 = accent
-		end
-		UpdateAutoLoadTargetButton()
 	end)
 end
 
@@ -830,7 +788,7 @@ local function MkC(parent, h)
 	return c
 end
 
-local function ATg(parent, key, getVal, onChanged)
+local function ATg(parent, key, defaultVal, onChanged, getter)
 	local f = MkC(parent, 45)
 	local l = I_n("TextLabel")
 	l.Size = UDim2.new(0.7, 0, 1, 0)
@@ -853,40 +811,45 @@ local function ATg(parent, key, getVal, onChanged)
 
 	local kb = I_n("Frame")
 	kb.Size = UDim2.new(0, 20, 0, 20)
+	kb.Position = defaultVal and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
 	kb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	kb.Parent = tb
 	I_n("UICorner", kb).CornerRadius = UDim.new(1, 0)
 
-	local st = (getVal() == true)
-	local function ApplyVisual(instant)
-		st = (getVal() == true)
-		local accent = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
-		local tC = st and accent or Color3.fromRGB(45, 45, 45)
+	local st = (defaultVal == true)
+	local function ApplyVisual(animated)
+		local tC = st and (ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)) or Color3.fromRGB(45, 45, 45)
 		local tP = st and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-		if instant then
-			tb.BackgroundColor3 = tC
-			kb.Position = tP
-		else
+		if animated then
 			TweenService:Create(tb, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = tC }):Play()
 			TweenService:Create(kb, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = tP }):Play()
+		else
+			tb.BackgroundColor3 = tC
+			kb.Position = tP
 		end
 	end
 
-	ApplyVisual(true)
+	ApplyVisual(false)
 	t_i(ThemeElements.Toggles, { bg = tb, stateFunc = function() return st end })
-	t_i(SyncCallbacks, function() ApplyVisual(true) end)
 	t_i(UI_Texts, { object = l, key = key })
+
+	t_i(UI_SyncCallbacks, function()
+		if type(getter) == "function" then
+			st = (getter() == true)
+			ApplyVisual(false)
+		end
+	end)
 
 	t_i(Conns, tb.Activated:Connect(function()
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 		st = not st
-		ApplyVisual(false)
+		ApplyVisual(true)
 		onChanged(st)
 	end))
 	return tb
 end
 
-local function ASlWithInput(parent, key, minV, maxV, getVal, onChanged, step, allowUnclampedInput)
+local function ASlWithInput(parent, key, minV, maxV, defaultV, onChanged, step, allowUnclampedInput, getter)
 	step = step or 1
 	local f = MkC(parent, 55)
 	local l = I_n("TextLabel")
@@ -905,6 +868,7 @@ local function ASlWithInput(parent, key, minV, maxV, getVal, onChanged, step, al
 	vBox.Size = UDim2.new(0, 80, 0, 24)
 	vBox.Position = UDim2.new(1, -92, 0, 5)
 	vBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	vBox.Text = tostring(defaultV)
 	vBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 	vBox.TextSize = 14
 	vBox.Font = Enum.Font.SourceSansBold
@@ -920,6 +884,7 @@ local function ASlWithInput(parent, key, minV, maxV, getVal, onChanged, step, al
 	I_n("UICorner", sb).CornerRadius = UDim.new(1, 0)
 
 	local sf = I_n("Frame")
+	sf.Size = UDim2.new(m_cl((defaultV - minV) / (maxV - minV), 0, 1), 0, 1, 0)
 	sf.BackgroundColor3 = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
 	sf.BorderSizePixel = 0
 	sf.Parent = sb
@@ -928,32 +893,40 @@ local function ASlWithInput(parent, key, minV, maxV, getVal, onChanged, step, al
 	t_i(ThemeElements.Sliders, sf)
 	t_i(UI_Texts, { object = l, key = key })
 
-	local function RenderVal(vl, fireCallback)
-		local num = tonumber(vl)
-		if num == nil then num = tonumber(getVal()) or minV end
-		if allowUnclampedInput then
-			local dt = m_cl((num - minV) / (maxV - minV), 0, 1)
-			sf.Size = UDim2.new(dt, 0, 1, 0)
-			vBox.Text = tostring(num)
-			if fireCallback then onChanged(num) end
-			return
-		end
-		num = m_cl(num, minV, maxV)
-		num = m_f(num / step + 0.5) * step
-		if step < 1 then num = tonumber(string.format("%.1f", num)) end
+	local function SetVisualOnly(vl)
+		local num = tonumber(vl) or defaultV
 		local dt = m_cl((num - minV) / (maxV - minV), 0, 1)
 		sf.Size = UDim2.new(dt, 0, 1, 0)
 		vBox.Text = tostring(num)
-		if fireCallback then onChanged(num) end
 	end
 
-	RenderVal(getVal(), false)
-	t_i(SyncCallbacks, function() RenderVal(getVal(), false) end)
+	t_i(UI_SyncCallbacks, function()
+		if type(getter) == "function" then
+			SetVisualOnly(getter())
+		end
+	end)
 
 	local dragging = false
+	local function UpdateVal(vl, fromInput)
+		if fromInput and allowUnclampedInput then
+			local dt = m_cl((vl - minV) / (maxV - minV), 0, 1)
+			sf.Size = UDim2.new(dt, 0, 1, 0)
+			vBox.Text = tostring(vl)
+			onChanged(vl)
+			return
+		end
+		vl = m_cl(vl, minV, maxV)
+		vl = m_f(vl / step + 0.5) * step
+		if step < 1 then vl = tonumber(string.format("%.1f", vl)) end
+		local dt = m_cl((vl - minV) / (maxV - minV), 0, 1)
+		sf.Size = UDim2.new(dt, 0, 1, 0)
+		vBox.Text = tostring(vl)
+		onChanged(vl)
+	end
+
 	local function OnSlide(input)
 		local dt = m_cl((input.Position.X - sb.AbsolutePosition.X) / sb.AbsoluteSize.X, 0, 1)
-		RenderVal(minV + ((maxV - minV) * dt), true)
+		UpdateVal(minV + ((maxV - minV) * dt), false)
 	end
 
 	t_i(Conns, sb.InputBegan:Connect(function(input)
@@ -976,14 +949,14 @@ local function ASlWithInput(parent, key, minV, maxV, getVal, onChanged, step, al
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 		local num = tonumber(vBox.Text)
 		if num ~= nil then
-			RenderVal(num, true)
+			UpdateVal(num, true)
 		else
-			RenderVal(getVal(), false)
+			vBox.Text = tostring(defaultV)
 		end
 	end))
 end
 
-local function ATB(parent, key, getVal, onEdited, isWL, wlIdx)
+local function ATB(parent, key, defaultV, onEdited, isWL, wlIdx, getter)
 	local f = MkC(parent, 40)
 	local l = I_n("TextLabel")
 	l.Size = UDim2.new(0, 250, 1, 0)
@@ -998,16 +971,12 @@ local function ATB(parent, key, getVal, onEdited, isWL, wlIdx)
 
 	local bx = I_n("TextBox")
 	bx.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-	bx.Text = tostring(getVal() or "")
+	bx.Text = tostring(defaultV)
 	bx.TextColor3 = Color3.fromRGB(255, 255, 255)
 	bx.TextSize = 12
 	bx.Font = Enum.Font.SourceSans
 	bx.Parent = f
 	I_n("UICorner", bx).CornerRadius = UDim.new(0, 4)
-
-	t_i(SyncCallbacks, function()
-		bx.Text = tostring(getVal() or "")
-	end)
 
 	if isWL then
 		bx.Size = UDim2.new(0, 90, 0, 24)
@@ -1056,6 +1025,11 @@ local function ATB(parent, key, getVal, onEdited, isWL, wlIdx)
 	end
 
 	t_i(UI_Texts, { object = l, key = key, isWhitelist = isWL, index = wlIdx })
+	t_i(UI_SyncCallbacks, function()
+		if type(getter) == "function" then
+			bx.Text = tostring(getter() or "")
+		end
+	end)
 	t_i(Conns, bx.FocusLost:Connect(function()
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 		onEdited(bx.Text)
@@ -1063,7 +1037,7 @@ local function ATB(parent, key, getVal, onEdited, isWL, wlIdx)
 	return bx
 end
 
-local function ATBTarget(parent, key, getVal, onEdited)
+local function ATBTarget(parent, key, defaultV, onEdited, getter)
 	local f = MkC(parent, 40)
 	local l = I_n("TextLabel")
 	l.Size = UDim2.new(0, 220, 1, 0)
@@ -1078,7 +1052,7 @@ local function ATBTarget(parent, key, getVal, onEdited)
 
 	local bx = I_n("TextBox")
 	bx.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-	bx.Text = tostring(getVal() or "")
+	bx.Text = tostring(defaultV)
 	bx.TextColor3 = Color3.fromRGB(255, 255, 255)
 	bx.TextSize = 12
 	bx.Font = Enum.Font.SourceSans
@@ -1086,10 +1060,6 @@ local function ATBTarget(parent, key, getVal, onEdited)
 	bx.Position = UDim2.new(1, -117, 0.5, -12)
 	bx.Parent = f
 	I_n("UICorner", bx).CornerRadius = UDim.new(0, 4)
-
-	t_i(SyncCallbacks, function()
-		bx.Text = tostring(getVal() or "")
-	end)
 
 	local btnL = I_n("TextButton")
 	btnL.Size = UDim2.new(0, 20, 0, 24)
@@ -1130,6 +1100,11 @@ local function ATBTarget(parent, key, getVal, onEdited)
 	t_i(Conns, btnL.Activated:Connect(function() cyclePlayer(-1) end))
 	t_i(Conns, btnR.Activated:Connect(function() cyclePlayer(1) end))
 	t_i(UI_Texts, { object = l, key = key })
+	t_i(UI_SyncCallbacks, function()
+		if type(getter) == "function" then
+			bx.Text = tostring(getter() or "")
+		end
+	end)
 	t_i(Conns, bx.FocusLost:Connect(function()
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 		onEdited(bx.Text)
@@ -1158,7 +1133,7 @@ local function AAB(parent, key, onClick)
 	return b
 end
 
-local function ACB(parent, key, options, getVal, onChanged)
+local function ACB(parent, key, options, defaultVal, onChanged, getter)
 	local f = MkC(parent, 40)
 	local l = I_n("TextLabel")
 	l.Size = UDim2.new(0.55, 0, 1, 0)
@@ -1176,6 +1151,7 @@ local function ACB(parent, key, options, getVal, onChanged)
 	b.Size = UDim2.new(0, 110, 0, 24)
 	b.Position = UDim2.new(1, -122, 0.5, -12)
 	b.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	b.Text = tostring(defaultVal)
 	b.TextColor3 = Color3.fromRGB(255, 255, 255)
 	b.Font = Enum.Font.SourceSansBold
 	b.TextSize = 12
@@ -1183,14 +1159,21 @@ local function ACB(parent, key, options, getVal, onChanged)
 	I_n("UICorner", b).CornerRadius = UDim.new(0, 4)
 
 	t_i(UI_Texts, { object = l, key = key })
-	local cI = 1
-	local function SyncOption()
-		local curV = tostring(getVal() or options[1] or "")
-		cI = t_f(options, curV) or 1
-		b.Text = options[cI] or curV
-	end
-	SyncOption()
-	t_i(SyncCallbacks, SyncOption)
+	local cI = t_f(options, defaultVal) or 1
+	b.Text = options[cI] or tostring(defaultVal)
+
+	t_i(UI_SyncCallbacks, function()
+		if type(getter) == "function" then
+			local curVal = getter()
+			local idx = t_f(options, curVal)
+			if idx then
+				cI = idx
+				b.Text = options[cI]
+			elseif curVal ~= nil then
+				b.Text = tostring(curVal)
+			end
+		end
+	end)
 
 	t_i(Conns, b.Activated:Connect(function()
 		if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
@@ -1206,339 +1189,300 @@ local Wep = Ctx.Weapons or {}
 local EspCols = Ctx.ESPColorOptions or { "Red", "Green", "Blue", "Yellow", "Cyan", "Purple", "White", "Black" }
 
 -- Combat
-ACB(cPnl, "FireButton", { "Left", "Right" }, function() return Set.Combat.FireMouseButton end, function(v) Set.Combat.FireMouseButton = v end)
-ACB(cPnl, "TargetPriority", { "Closest", "LowestHP" }, function() return Set.Combat.TargetPriority end, function(v) Set.Combat.TargetPriority = v end)
-ATg(cPnl, "BackstabAssist", function() return Set.Combat.BackstabAssist end, function(v) Set.Combat.BackstabAssist = v end)
-ASlWithInput(cPnl, "HitboxExpand", 1, 5, function() return Set.Combat.HitboxScale end, function(v) Set.Combat.HitboxScale = v end, 0.1, true)
-ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, function() return Set.Combat.TargetPart end, function(v) Set.Combat.TargetPart = v end)
+ACB(cPnl, "FireButton", { "Left", "Right" }, Set.Combat.FireMouseButton, function(v) Set.Combat.FireMouseButton = v end, function() return Set.Combat.FireMouseButton end)
+ACB(cPnl, "TargetPriority", { "Closest", "LowestHP" }, Set.Combat.TargetPriority, function(v) Set.Combat.TargetPriority = v end, function() return Set.Combat.TargetPriority end)
+ATg(cPnl, "BackstabAssist", Set.Combat.BackstabAssist, function(v) Set.Combat.BackstabAssist = v end, function() return Set.Combat.BackstabAssist end)
+ASlWithInput(cPnl, "HitboxExpand", 1, 5, Set.Combat.HitboxScale, function(v) Set.Combat.HitboxScale = v end, 0.1, true, function() return Set.Combat.HitboxScale end)
+ACB(cPnl, "TargetPart", { "Head", "HumanoidRootPart" }, Set.Combat.TargetPart, function(v) Set.Combat.TargetPart = v end, function() return Set.Combat.TargetPart end)
 for i = 1, 10 do
-	ATB(cPnl, "Whitelist", function() return Set.Combat.Whitelist[i] or "" end, function(v) Set.Combat.Whitelist[i] = v end, true, i)
+	local wlIndex = i
+	ATB(cPnl, "Whitelist", Set.Combat.Whitelist[wlIndex] or "", function(v) Set.Combat.Whitelist[wlIndex] = v end, true, wlIndex, function() return Set.Combat.Whitelist[wlIndex] end)
 end
-ATg(cPnl, "AutoPick", function() return Set.Combat.AutoPickWeapons end, function(v)
+ATg(cPnl, "AutoPick", Set.Combat.AutoPickWeapons, function(v)
 	Set.Combat.AutoPickWeapons = v
 	if v and Ctx.PickWeapons then Ctx.PickWeapons() end
-end)
-ACB(cPnl, "Slot1", Wep.Primary or { "Assault Rifle", "None" }, function() return Set.Combat.WeaponSlot1 end, function(v) Set.Combat.WeaponSlot1 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
-ACB(cPnl, "Slot2", Wep.Secondary or { "Handgun", "None" }, function() return Set.Combat.WeaponSlot2 end, function(v) Set.Combat.WeaponSlot2 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
-ACB(cPnl, "Slot3", Wep.Melee or { "Fists", "None" }, function() return Set.Combat.WeaponSlot3 end, function(v) Set.Combat.WeaponSlot3 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
-ACB(cPnl, "Slot4", Wep.Utility or { "Grenade", "None" }, function() return Set.Combat.WeaponSlot4 end, function(v) Set.Combat.WeaponSlot4 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end)
+end, function() return Set.Combat.AutoPickWeapons end)
+ACB(cPnl, "Slot1", Wep.Primary or { "Assault Rifle", "None" }, Set.Combat.WeaponSlot1, function(v) Set.Combat.WeaponSlot1 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end, function() return Set.Combat.WeaponSlot1 end)
+ACB(cPnl, "Slot2", Wep.Secondary or { "Handgun", "None" }, Set.Combat.WeaponSlot2, function(v) Set.Combat.WeaponSlot2 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end, function() return Set.Combat.WeaponSlot2 end)
+ACB(cPnl, "Slot3", Wep.Melee or { "Fists", "None" }, Set.Combat.WeaponSlot3, function(v) Set.Combat.WeaponSlot3 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end, function() return Set.Combat.WeaponSlot3 end)
+ACB(cPnl, "Slot4", Wep.Utility or { "Grenade", "None" }, Set.Combat.WeaponSlot4, function(v) Set.Combat.WeaponSlot4 = v if Ctx.PickWeapons then Ctx.PickWeapons() end end, function() return Set.Combat.WeaponSlot4 end)
 
 -- Movement
-ATg(mPnl, "Noclip", function() return Set.Movement.NoclipEnabled end, function(v) Set.Movement.NoclipEnabled = v end)
-ATg(mPnl, "AutoRespawn", function() return Set.Movement.AutoRespawn end, function(v) Set.Movement.AutoRespawn = v end)
-ATg(mPnl, "AutoWeaponSwitch", function() return Set.Movement.AutoWeaponSwitch end, function(v) Set.Movement.AutoWeaponSwitch = v end)
-ACB(mPnl, "WeaponSwitchSlot", { "1", "2", "3", "4" }, function() return Set.Movement.WeaponSlotIndex end, function(v) Set.Movement.WeaponSlotIndex = v end)
-ATg(mPnl, "PoseEnabled", function() return Set.Movement.PoseEnabled end, function(v) Set.Movement.PoseEnabled = v end)
-ACB(mPnl, "PoseMode", { "Flip", "LieUp", "SpinY" }, function() return Set.Movement.PoseMode end, function(v) Set.Movement.PoseMode = v end)
-ASlWithInput(mPnl, "PoseSpeed", 0.1, 10, function() return Set.Movement.PoseSpeed end, function(v) Set.Movement.PoseSpeed = v end, 0.1)
-ATg(mPnl, "AutoJoin", function() return Set.Matchmaking.AutoJoin end, function(v)
+ATg(mPnl, "Noclip", Set.Movement.NoclipEnabled, function(v) Set.Movement.NoclipEnabled = v end, function() return Set.Movement.NoclipEnabled end)
+ATg(mPnl, "AutoRespawn", Set.Movement.AutoRespawn, function(v) Set.Movement.AutoRespawn = v end, function() return Set.Movement.AutoRespawn end)
+ATg(mPnl, "AutoWeaponSwitch", Set.Movement.AutoWeaponSwitch, function(v) Set.Movement.AutoWeaponSwitch = v end, function() return Set.Movement.AutoWeaponSwitch end)
+ACB(mPnl, "WeaponSwitchSlot", { "1", "2", "3", "4" }, Set.Movement.WeaponSlotIndex, function(v) Set.Movement.WeaponSlotIndex = v end, function() return Set.Movement.WeaponSlotIndex end)
+ATg(mPnl, "PoseEnabled", Set.Movement.PoseEnabled, function(v) Set.Movement.PoseEnabled = v end, function() return Set.Movement.PoseEnabled end)
+ACB(mPnl, "PoseMode", { "Flip", "LieUp", "SpinY" }, Set.Movement.PoseMode, function(v) Set.Movement.PoseMode = v end, function() return Set.Movement.PoseMode end)
+ASlWithInput(mPnl, "PoseSpeed", 0.1, 10, Set.Movement.PoseSpeed, function(v) Set.Movement.PoseSpeed = v end, 0.1, false, function() return Set.Movement.PoseSpeed end)
+ATg(mPnl, "AutoJoin", Set.Matchmaking.AutoJoin, function(v)
 	Set.Matchmaking.AutoJoin = v
 	if v and Ctx.JoinMatch then task.spawn(Ctx.JoinMatch) end
-end)
-ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경쟁 2v2", "경쟁 3v3" }, function() return Set.Matchmaking.Mode end, function(v) Set.Matchmaking.Mode = v end)
+end, function() return Set.Matchmaking.AutoJoin end)
+ACB(mPnl, "MatchMode", { "1v1", "2v2", "3v3", "4v4", "5v5", "경쟁 1v1", "경쟁 2v2", "경쟁 3v3" }, Set.Matchmaking.Mode, function(v) Set.Matchmaking.Mode = v end, function() return Set.Matchmaking.Mode end)
 
 -- Teleport
-ATB(tPnl, "TargetName", function() return Set.Teleport.TargetPlayerName end, function(v) Set.Teleport.TargetPlayerName = v end)
+ATB(tPnl, "TargetName", Set.Teleport.TargetPlayerName, function(v) Set.Teleport.TargetPlayerName = v end, false, nil, function() return Set.Teleport.TargetPlayerName end)
 AAB(tPnl, "ImmediateTP", function() if Ctx.ImmediateTP then Ctx.ImmediateTP() end end)
-ATg(tPnl, "LoopTP", function() return Set.Teleport.LoopTPTo end, function(v) Set.Teleport.LoopTPTo = v end)
-ACB(tPnl, "FacingMode", { "None", "LookAt", "MatchDir" }, function() return Set.Teleport.FacingMode end, function(v) Set.Teleport.FacingMode = v end)
-ATg(tPnl, "Orbit", function() return Set.Teleport.OrbitTP end, function(v) Set.Teleport.OrbitTP = v end)
-ASlWithInput(tPnl, "OrbitRad", 1, 30, function() return Set.Teleport.OrbitRadius end, function(v) Set.Teleport.OrbitRadius = v end, 1)
-ASlWithInput(tPnl, "OrbitH", -20, 50, function() return Set.Teleport.OrbitHeight end, function(v) Set.Teleport.OrbitHeight = v end, 1)
-ASlWithInput(tPnl, "OrbitSp", 1, 100, function() return Set.Teleport.OrbitSpeed end, function(v) Set.Teleport.OrbitSpeed = v end, 1)
-ATg(tPnl, "AutoEnemy", function() return Set.Teleport.AutoEnemyTP end, function(v) Set.Teleport.AutoEnemyTP = v end)
-ATB(tPnl, "OffsetX", function() return Set.Teleport.XOffset end, function(v) Set.Teleport.XOffset = tonumber(v) or 0 end)
-ATB(tPnl, "OffsetY", function() return Set.Teleport.YOffset end, function(v) Set.Teleport.YOffset = tonumber(v) or 0 end)
-ATB(tPnl, "OffsetZ", function() return Set.Teleport.ZOffset end, function(v) Set.Teleport.ZOffset = tonumber(v) or 3 end)
-ATg(tPnl, "HemiTP", function() return Set.Teleport.HemiTPEnabled end, function(v) Set.Teleport.HemiTPEnabled = v end)
-ATBTarget(tPnl, "HemiTarget", function() return Set.Teleport.HemiTargetName end, function(v) Set.Teleport.HemiTargetName = v end)
-ASlWithInput(tPnl, "HemiOffset", -10, 10, function() return Set.Teleport.HemiOffsetDist end, function(v) Set.Teleport.HemiOffsetDist = v end, 0.1)
-ASlWithInput(tPnl, "HemiDelay", 0, 5, function() return Set.Teleport.HemiShootDelay end, function(v) Set.Teleport.HemiShootDelay = v end, 0.1)
-ATg(tPnl, "AutoShoot", function() return Set.Teleport.HemiAutoShoot end, function(v) Set.Teleport.HemiAutoShoot = v end)
-ASlWithInput(tPnl, "AttackTime", 0, 10, function() return Set.Teleport.HemiAttackTime end, function(v) Set.Teleport.HemiAttackTime = v end, 0.1, true)
-ASlWithInput(tPnl, "VoidTime", 0, 10, function() return Set.Teleport.HemiVoidTime end, function(v) Set.Teleport.HemiVoidTime = v end, 0.1, true)
-ASlWithInput(tPnl, "VoidSpeed", 0, 10000, function() return Set.Teleport.VoidSpinSpeed end, function(v) Set.Teleport.VoidSpinSpeed = v end, 1, true)
-ASlWithInput(tPnl, "HemiRad", 0, 10000, function() return Set.Teleport.HemiRadius end, function(v) Set.Teleport.HemiRadius = v end, 10, true)
-ASlWithInput(tPnl, "HemiCenter", 0, 10000, function() return Set.Teleport.HemiCenterY end, function(v) Set.Teleport.HemiCenterY = v end, 10, true)
-ATg(tPnl, "MultiTP", function() return Set.Teleport.MultiTPEnabled end, function(v) Set.Teleport.MultiTPEnabled = v end)
-ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, function() return Set.Teleport.MultiTPSpeed end, function(v) Set.Teleport.MultiTPSpeed = v end, 1)
+ATg(tPnl, "LoopTP", Set.Teleport.LoopTPTo, function(v) Set.Teleport.LoopTPTo = v end, function() return Set.Teleport.LoopTPTo end)
+ACB(tPnl, "FacingMode", { "None", "LookAt", "MatchDir" }, Set.Teleport.FacingMode, function(v) Set.Teleport.FacingMode = v end, function() return Set.Teleport.FacingMode end)
+ATg(tPnl, "Orbit", Set.Teleport.OrbitTP, function(v) Set.Teleport.OrbitTP = v end, function() return Set.Teleport.OrbitTP end)
+ASlWithInput(tPnl, "OrbitRad", 1, 30, Set.Teleport.OrbitRadius, function(v) Set.Teleport.OrbitRadius = v end, 1, false, function() return Set.Teleport.OrbitRadius end)
+ASlWithInput(tPnl, "OrbitH", -20, 50, Set.Teleport.OrbitHeight, function(v) Set.Teleport.OrbitHeight = v end, 1, false, function() return Set.Teleport.OrbitHeight end)
+ASlWithInput(tPnl, "OrbitSp", 1, 100, Set.Teleport.OrbitSpeed, function(v) Set.Teleport.OrbitSpeed = v end, 1, false, function() return Set.Teleport.OrbitSpeed end)
+ATg(tPnl, "AutoEnemy", Set.Teleport.AutoEnemyTP, function(v) Set.Teleport.AutoEnemyTP = v end, function() return Set.Teleport.AutoEnemyTP end)
+ATB(tPnl, "OffsetX", Set.Teleport.XOffset, function(v) Set.Teleport.XOffset = tonumber(v) or 0 end, false, nil, function() return Set.Teleport.XOffset end)
+ATB(tPnl, "OffsetY", Set.Teleport.YOffset, function(v) Set.Teleport.YOffset = tonumber(v) or 0 end, false, nil, function() return Set.Teleport.YOffset end)
+ATB(tPnl, "OffsetZ", Set.Teleport.ZOffset, function(v) Set.Teleport.ZOffset = tonumber(v) or 3 end, false, nil, function() return Set.Teleport.ZOffset end)
+ATg(tPnl, "HemiTP", Set.Teleport.HemiTPEnabled, function(v) Set.Teleport.HemiTPEnabled = v end, function() return Set.Teleport.HemiTPEnabled end)
+ATBTarget(tPnl, "HemiTarget", Set.Teleport.HemiTargetName, function(v) Set.Teleport.HemiTargetName = v end, function() return Set.Teleport.HemiTargetName end)
+ASlWithInput(tPnl, "HemiOffset", -10, 10, Set.Teleport.HemiOffsetDist, function(v) Set.Teleport.HemiOffsetDist = v end, 0.1, false, function() return Set.Teleport.HemiOffsetDist end)
+ASlWithInput(tPnl, "HemiDelay", 0, 5, Set.Teleport.HemiShootDelay, function(v) Set.Teleport.HemiShootDelay = v end, 0.1, false, function() return Set.Teleport.HemiShootDelay end)
+ATg(tPnl, "AutoShoot", Set.Teleport.HemiAutoShoot, function(v) Set.Teleport.HemiAutoShoot = v end, function() return Set.Teleport.HemiAutoShoot end)
+ASlWithInput(tPnl, "AttackTime", 0, 10, Set.Teleport.HemiAttackTime, function(v) Set.Teleport.HemiAttackTime = v end, 0.1, true, function() return Set.Teleport.HemiAttackTime end)
+ASlWithInput(tPnl, "VoidTime", 0, 10, Set.Teleport.HemiVoidTime, function(v) Set.Teleport.HemiVoidTime = v end, 0.1, true, function() return Set.Teleport.HemiVoidTime end)
+ASlWithInput(tPnl, "VoidSpeed", 0, 10000, Set.Teleport.VoidSpinSpeed, function(v) Set.Teleport.VoidSpinSpeed = v end, 1, true, function() return Set.Teleport.VoidSpinSpeed end)
+ASlWithInput(tPnl, "HemiRad", 0, 10000, Set.Teleport.HemiRadius, function(v) Set.Teleport.HemiRadius = v end, 10, true, function() return Set.Teleport.HemiRadius end)
+ASlWithInput(tPnl, "HemiCenter", 0, 10000, Set.Teleport.HemiCenterY, function(v) Set.Teleport.HemiCenterY = v end, 10, true, function() return Set.Teleport.HemiCenterY end)
+ATg(tPnl, "MultiTP", Set.Teleport.MultiTPEnabled, function(v) Set.Teleport.MultiTPEnabled = v end, function() return Set.Teleport.MultiTPEnabled end)
+ASlWithInput(tPnl, "MultiTPSpeed", 1, 10, Set.Teleport.MultiTPSpeed, function(v) Set.Teleport.MultiTPSpeed = v end, 1, false, function() return Set.Teleport.MultiTPSpeed end)
 
 -- Visuals
-ATg(vPnl, "ESP", function() return Set.Visuals.ESPEnabled end, function(v) Set.Visuals.ESPEnabled = v end)
-ATg(vPnl, "ESPTeam", function() return Set.Visuals.ESPTeamEnabled end, function(v) Set.Visuals.ESPTeamEnabled = v end)
-ACB(vPnl, "ESPTeamColor", EspCols, function() return Set.Visuals.ESPTeamColor end, function(v) Set.Visuals.ESPTeamColor = v end)
-ATg(vPnl, "ESPEnemy", function() return Set.Visuals.ESPEnemyEnabled end, function(v) Set.Visuals.ESPEnemyEnabled = v end)
-ACB(vPnl, "ESPEnemyColor", EspCols, function() return Set.Visuals.ESPEnemyColor end, function(v) Set.Visuals.ESPEnemyColor = v end)
-ATg(vPnl, "ESPLobby", function() return Set.Visuals.ESPLobbyEnabled end, function(v) Set.Visuals.ESPLobbyEnabled = v end)
-ACB(vPnl, "ESPLobbyColor", EspCols, function() return Set.Visuals.ESPLobbyColor end, function(v) Set.Visuals.ESPLobbyColor = v end)
-ATg(vPnl, "ESPShowHP", function() return Set.Visuals.ESPShowHP end, function(v) Set.Visuals.ESPShowHP = v end)
-ATg(vPnl, "ESPShowDist", function() return Set.Visuals.ESPShowDist end, function(v) Set.Visuals.ESPShowDist = v end)
-ATg(vPnl, "Crosshair", function() return Set.Visuals.CrosshairEnabled end, function(v) Set.Visuals.CrosshairEnabled = v end)
-ASlWithInput(vPnl, "CrosshairSp", 1, 20, function() return Set.Visuals.CrosshairSpeed end, function(v) Set.Visuals.CrosshairSpeed = v end, 1)
+ATg(vPnl, "ESP", Set.Visuals.ESPEnabled, function(v) Set.Visuals.ESPEnabled = v end, function() return Set.Visuals.ESPEnabled end)
+ATg(vPnl, "ESPTeam", Set.Visuals.ESPTeamEnabled, function(v) Set.Visuals.ESPTeamEnabled = v end, function() return Set.Visuals.ESPTeamEnabled end)
+ACB(vPnl, "ESPTeamColor", EspCols, Set.Visuals.ESPTeamColor, function(v) Set.Visuals.ESPTeamColor = v end, function() return Set.Visuals.ESPTeamColor end)
+ATg(vPnl, "ESPEnemy", Set.Visuals.ESPEnemyEnabled, function(v) Set.Visuals.ESPEnemyEnabled = v end, function() return Set.Visuals.ESPEnemyEnabled end)
+ACB(vPnl, "ESPEnemyColor", EspCols, Set.Visuals.ESPEnemyColor, function(v) Set.Visuals.ESPEnemyColor = v end, function() return Set.Visuals.ESPEnemyColor end)
+ATg(vPnl, "ESPLobby", Set.Visuals.ESPLobbyEnabled, function(v) Set.Visuals.ESPLobbyEnabled = v end, function() return Set.Visuals.ESPLobbyEnabled end)
+ACB(vPnl, "ESPLobbyColor", EspCols, Set.Visuals.ESPLobbyColor, function(v) Set.Visuals.ESPLobbyColor = v end, function() return Set.Visuals.ESPLobbyColor end)
+ATg(vPnl, "ESPShowHP", Set.Visuals.ESPShowHP, function(v) Set.Visuals.ESPShowHP = v end, function() return Set.Visuals.ESPShowHP end)
+ATg(vPnl, "ESPShowDist", Set.Visuals.ESPShowDist, function(v) Set.Visuals.ESPShowDist = v end, function() return Set.Visuals.ESPShowDist end)
+ATg(vPnl, "Crosshair", Set.Visuals.CrosshairEnabled, function(v) Set.Visuals.CrosshairEnabled = v end, function() return Set.Visuals.CrosshairEnabled end)
+ASlWithInput(vPnl, "CrosshairSp", 1, 20, Set.Visuals.CrosshairSpeed, function(v) Set.Visuals.CrosshairSpeed = v end, 1, false, function() return Set.Visuals.CrosshairSpeed end)
 
--- Config: 새 프리셋 생성 (동명이인 차단)
-local createFrame = MkC(cfPnl, 40)
-newPresetNameBox = I_n("TextBox")
-newPresetNameBox.Size = UDim2.new(1, -108, 0, 26)
-newPresetNameBox.Position = UDim2.new(0, 10, 0.5, -13)
-newPresetNameBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-newPresetNameBox.PlaceholderText = "새 프리셋 이름"
-newPresetNameBox.Text = ""
-newPresetNameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-newPresetNameBox.PlaceholderColor3 = Color3.fromRGB(145, 145, 145)
-newPresetNameBox.Font = Enum.Font.SourceSansBold
-newPresetNameBox.TextSize = 12
-newPresetNameBox.ClearTextOnFocus = false
-newPresetNameBox.Parent = createFrame
-I_n("UICorner", newPresetNameBox).CornerRadius = UDim.new(0, 4)
-t_i(UI_Texts, { object = newPresetNameBox, key = "PresetNameInput", isPlaceholder = true })
+-- Config
+local createCard = MkC(cfPnl, 44)
+local createLbl = I_n("TextLabel")
+createLbl.Size = UDim2.new(0.34, 0, 1, 0)
+createLbl.Position = UDim2.new(0, 12, 0, 0)
+createLbl.BackgroundTransparency = 1
+createLbl.Text = "새 프리셋 이름"
+createLbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+createLbl.TextSize = 13
+createLbl.Font = Enum.Font.SourceSansBold
+createLbl.TextXAlignment = Enum.TextXAlignment.Left
+createLbl.Parent = createCard
+t_i(UI_Texts, { object = createLbl, key = "PresetNameInput" })
+
+presetNameBox = I_n("TextBox")
+presetNameBox.Size = UDim2.new(0.42, 0, 0, 26)
+presetNameBox.Position = UDim2.new(0.35, 0, 0.5, -13)
+presetNameBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+presetNameBox.PlaceholderText = "이름 입력"
+presetNameBox.Text = ""
+presetNameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+presetNameBox.TextSize = 12
+presetNameBox.Font = Enum.Font.SourceSans
+presetNameBox.ClearTextOnFocus = false
+presetNameBox.Parent = createCard
+I_n("UICorner", presetNameBox).CornerRadius = UDim.new(0, 4)
 
 local createBtn = I_n("TextButton")
-createBtn.Size = UDim2.new(0, 86, 0, 26)
-createBtn.Position = UDim2.new(1, -96, 0.5, -13)
-createBtn.BackgroundColor3 = Color3.fromRGB(40, 110, 60)
+createBtn.Size = UDim2.new(0.19, 0, 0, 26)
+createBtn.Position = UDim2.new(0.79, 0, 0.5, -13)
+createBtn.BackgroundColor3 = Color3.fromRGB(35, 95, 55)
 createBtn.Text = "만들기"
 createBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 createBtn.Font = Enum.Font.SourceSansBold
 createBtn.TextSize = 12
-createBtn.Parent = createFrame
+createBtn.Parent = createCard
 I_n("UICorner", createBtn).CornerRadius = UDim.new(0, 4)
 t_i(UI_Texts, { object = createBtn, key = "CreatePreset" })
 t_i(Conns, createBtn.Activated:Connect(function()
 	if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
-	CreateNewPreset(newPresetNameBox.Text)
+	CreateNewPreset(presetNameBox.Text)
 end))
 
--- Config: 위아래 스크롤 프리셋 목록
-local listBoxContainer = MkC(cfPnl, 132)
-local listHeader = I_n("TextLabel")
-listHeader.Size = UDim2.new(1, -20, 0, 18)
-listHeader.Position = UDim2.new(0, 10, 0, 4)
-listHeader.BackgroundTransparency = 1
-listHeader.Text = "저장된 프리셋 목록 (위/아래 스크롤 후 선택)"
-listHeader.TextColor3 = Color3.fromRGB(190, 190, 190)
-listHeader.Font = Enum.Font.SourceSansBold
-listHeader.TextSize = 11
-listHeader.TextXAlignment = Enum.TextXAlignment.Left
-listHeader.Parent = listBoxContainer
+local listCard = I_n("Frame")
+listCard.Size = UDim2.new(1, 0, 0, 148)
+listCard.BackgroundColor3 = Color3.fromRGB(26, 26, 28)
+listCard.BorderSizePixel = 0
+listCard.Parent = cfPnl
+I_n("UICorner", listCard).CornerRadius = UDim.new(0, 6)
 
-presetScrollFrame = I_n("ScrollingFrame")
-presetScrollFrame.Size = UDim2.new(1, -20, 0, 102)
-presetScrollFrame.Position = UDim2.new(0, 10, 0, 24)
-presetScrollFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-presetScrollFrame.BorderSizePixel = 0
-presetScrollFrame.ScrollBarThickness = 4
-presetScrollFrame.ScrollingDirection = Enum.ScrollingDirection.Y
-presetScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-presetScrollFrame.Parent = listBoxContainer
-I_n("UICorner", presetScrollFrame).CornerRadius = UDim.new(0, 4)
+activePresetLabel = I_n("TextLabel")
+activePresetLabel.Size = UDim2.new(1, -20, 0, 20)
+activePresetLabel.Position = UDim2.new(0, 10, 0, 4)
+activePresetLabel.BackgroundTransparency = 1
+activePresetLabel.Text = "적용 중: 없음"
+activePresetLabel.TextColor3 = Color3.fromRGB(185, 205, 235)
+activePresetLabel.TextSize = 12
+activePresetLabel.Font = Enum.Font.SourceSansBold
+activePresetLabel.TextXAlignment = Enum.TextXAlignment.Left
+activePresetLabel.TextTruncate = Enum.TextTruncate.AtEnd
+activePresetLabel.Parent = listCard
 
-presetListLayout = I_n("UIListLayout")
+presetListScroll = I_n("ScrollingFrame")
+presetListScroll.Size = UDim2.new(1, -16, 0, 114)
+presetListScroll.Position = UDim2.new(0, 8, 0, 26)
+presetListScroll.BackgroundColor3 = Color3.fromRGB(20, 20, 22)
+presetListScroll.BorderSizePixel = 0
+presetListScroll.ScrollBarThickness = 4
+presetListScroll.Parent = listCard
+I_n("UICorner", presetListScroll).CornerRadius = UDim.new(0, 4)
+
+local presetListLayout = I_n("UIListLayout")
 presetListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 presetListLayout.Padding = UDim.new(0, 4)
-presetListLayout.Parent = presetScrollFrame
+presetListLayout.Parent = presetListScroll
 
-presetListPadding = I_n("UIPadding")
-presetListPadding.PaddingTop = UDim.new(0, 4)
-presetListPadding.PaddingBottom = UDim.new(0, 4)
-presetListPadding.PaddingLeft = UDim.new(0, 4)
-presetListPadding.PaddingRight = UDim.new(0, 4)
-presetListPadding.Parent = presetScrollFrame
+local presetListPad = I_n("UIPadding")
+presetListPad.PaddingTop = UDim.new(0, 6)
+presetListPad.PaddingBottom = UDim.new(0, 6)
+presetListPad.PaddingLeft = UDim.new(0, 6)
+presetListPad.PaddingRight = UDim.new(0, 6)
+presetListPad.Parent = presetListScroll
 
-t_i(Conns, presetListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	presetScrollFrame.CanvasSize = UDim2.new(0, 0, 0, presetListLayout.AbsoluteContentSize.Y + 8)
-end))
+presetListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	presetListScroll.CanvasSize = UDim2.new(0, 0, 0, presetListLayout.AbsoluteContentSize.Y + 12)
+end)
 
-RebuildPresetScrollList = function()
-	if not presetScrollFrame or not presetScrollFrame.Parent then return end
-	for _, ch in ipairs(presetScrollFrame:GetChildren()) do
-		if ch:IsA("TextButton") or ch:IsA("TextLabel") then
-			ch:Destroy()
+RefreshPresetListUI = function()
+	if not presetListScroll or not presetListScroll.Parent then return end
+	for _, child in ipairs(presetListScroll:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
 		end
 	end
 
-	ScanPresetFiles()
-	local accent = ThemeColors[Set.Visuals.ThemeColor] or Color3.fromRGB(0, 255, 120)
-
-	if #presetList == 0 then
+	local items = ListSavedPresets()
+	if #items == 0 then
 		local emptyLbl = I_n("TextLabel")
-		emptyLbl.Size = UDim2.new(1, -8, 0, 28)
+		emptyLbl.Size = UDim2.new(1, 0, 0, 28)
 		emptyLbl.BackgroundTransparency = 1
-		emptyLbl.Text = "저장된 프리셋이 없습니다. 위에서 이름을 적고 '만들기'를 누르세요."
-		emptyLbl.TextColor3 = Color3.fromRGB(140, 140, 140)
+		emptyLbl.Text = "저장된 프리셋이 없습니다. 위에서 이름을 적고 만들기를 눌러 주세요."
+		emptyLbl.TextColor3 = Color3.fromRGB(145, 145, 155)
+		emptyLbl.TextSize = 12
 		emptyLbl.Font = Enum.Font.SourceSans
-		emptyLbl.TextSize = 11
-		emptyLbl.Parent = presetScrollFrame
-		presetScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 36)
+		emptyLbl.Parent = presetListScroll
 		return
 	end
 
-	for idx, pName in ipairs(presetList) do
-		local itemBtn = I_n("TextButton")
-		itemBtn.LayoutOrder = idx
-		itemBtn.Size = UDim2.new(1, -8, 0, 26)
-		itemBtn.AutoButtonColor = false
-		itemBtn.Font = Enum.Font.SourceSansBold
-		itemBtn.TextSize = 12
-		itemBtn.TextXAlignment = Enum.TextXAlignment.Left
-		itemBtn.Parent = presetScrollFrame
-		I_n("UICorner", itemBtn).CornerRadius = UDim.new(0, 4)
+	for idx, pName in ipairs(items) do
+		local isSelected = (selectedPresetName == pName)
+		local isActive = (Set.Visuals and Set.Visuals.ActivePresetName == pName)
+		local rowBtn = I_n("TextButton")
+		rowBtn.LayoutOrder = idx
+		rowBtn.Size = UDim2.new(1, -4, 0, 28)
+		rowBtn.BackgroundColor3 = isSelected and Color3.fromRGB(52, 72, 110) or Color3.fromRGB(34, 34, 38)
+		rowBtn.TextColor3 = isSelected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(215, 215, 220)
+		rowBtn.Font = isSelected and Enum.Font.SourceSansBold or Enum.Font.SourceSans
+		rowBtn.TextSize = 13
+		rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+		rowBtn.Text = "  " .. pName .. (isActive and "  [적용 중]" or "")
+		rowBtn.Parent = presetListScroll
+		I_n("UICorner", rowBtn).CornerRadius = UDim.new(0, 4)
 
-		local isSel = (selectedPresetName == pName)
-		local isAct = (activePresetName == pName)
-		local suffix = isAct and "  [적용중]" or ""
-		itemBtn.Text = "  " .. pName .. suffix
-		itemBtn.BackgroundColor3 = isSel and Color3.fromRGB(52, 56, 66) or Color3.fromRGB(36, 36, 36)
-		itemBtn.TextColor3 = isSel and accent or Color3.fromRGB(230, 230, 230)
-
-		t_i(Conns, itemBtn.Activated:Connect(function()
+		t_i(Conns, rowBtn.Activated:Connect(function()
 			if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 			selectedPresetName = pName
-			RebuildPresetScrollList()
-			SetPresetStatus("선택됨: '" .. pName .. "' (불러오기 / 저장 / 삭제 가능)", false)
+			UpdateActivePresetBadge()
+			RefreshPresetListUI()
 		end))
 	end
-
-	presetScrollFrame.CanvasSize = UDim2.new(0, 0, 0, #presetList * 30 + 8)
 end
 
--- Config: 불러오기 / 수정 저장 / 삭제 버튼 행
-local actionRow = I_n("Frame")
-actionRow.Size = UDim2.new(1, 0, 0, 38)
-actionRow.BackgroundTransparency = 1
-actionRow.Parent = cfPnl
+local cBF = I_n("Frame")
+cBF.Size = UDim2.new(1, 0, 0, 38)
+cBF.BackgroundTransparency = 1
+cBF.Parent = cfPnl
 
-local loadBtn = I_n("TextButton")
-loadBtn.Size = UDim2.new(0.32, -4, 1, 0)
-loadBtn.Position = UDim2.new(0, 0, 0, 0)
-loadBtn.BackgroundColor3 = Color3.fromRGB(38, 65, 115)
-loadBtn.Text = "불러오기"
-loadBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-loadBtn.Font = Enum.Font.SourceSansBold
-loadBtn.TextSize = 12
-loadBtn.Parent = actionRow
-I_n("UICorner", loadBtn).CornerRadius = UDim.new(0, 5)
-t_i(UI_Texts, { object = loadBtn, key = "LoadPreset" })
-t_i(Conns, loadBtn.Activated:Connect(function()
+local sB = I_n("TextButton")
+sB.Size = UDim2.new(0.32, 0, 1, 0)
+sB.Position = UDim2.new(0, 0, 0, 0)
+sB.BackgroundColor3 = Color3.fromRGB(35, 90, 45)
+sB.Text = "선택 프리셋 저장"
+sB.TextColor3 = Color3.fromRGB(255, 255, 255)
+sB.Font = Enum.Font.SourceSansBold
+sB.TextSize = 12
+sB.Parent = cBF
+I_n("UICorner", sB).CornerRadius = UDim.new(0, 4)
+t_i(UI_Texts, { object = sB, key = "SaveSet" })
+t_i(Conns, sB.Activated:Connect(function()
 	if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
-	LoadPresetByName(selectedPresetName, false)
+	SvC()
 end))
 
-local saveBtn = I_n("TextButton")
-saveBtn.Size = UDim2.new(0.32, -4, 1, 0)
-saveBtn.Position = UDim2.new(0.34, 0, 0, 0)
-saveBtn.BackgroundColor3 = Color3.fromRGB(40, 95, 55)
-saveBtn.Text = "저장"
-saveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-saveBtn.Font = Enum.Font.SourceSansBold
-saveBtn.TextSize = 12
-saveBtn.Parent = actionRow
-I_n("UICorner", saveBtn).CornerRadius = UDim.new(0, 5)
-t_i(UI_Texts, { object = saveBtn, key = "SavePreset" })
-t_i(Conns, saveBtn.Activated:Connect(function()
+local lB = I_n("TextButton")
+lB.Size = UDim2.new(0.32, 0, 1, 0)
+lB.Position = UDim2.new(0.34, 0, 0, 0)
+lB.BackgroundColor3 = Color3.fromRGB(35, 55, 105)
+lB.Text = "선택 프리셋 불러오기"
+lB.TextColor3 = Color3.fromRGB(255, 255, 255)
+lB.Font = Enum.Font.SourceSansBold
+lB.TextSize = 12
+lB.Parent = cBF
+I_n("UICorner", lB).CornerRadius = UDim.new(0, 4)
+t_i(UI_Texts, { object = lB, key = "LoadSet" })
+t_i(Conns, lB.Activated:Connect(function()
 	if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
-	OverwriteSelectedPreset()
+	if LdC() then
+		if Ctx.QueueTeleport then Ctx.QueueTeleport() end
+	end
 end))
 
-local delBtn = I_n("TextButton")
-delBtn.Size = UDim2.new(0.32, -4, 1, 0)
-delBtn.Position = UDim2.new(0.68, 0, 0, 0)
-delBtn.BackgroundColor3 = Color3.fromRGB(115, 38, 42)
-delBtn.Text = "삭제"
-delBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-delBtn.Font = Enum.Font.SourceSansBold
-delBtn.TextSize = 12
-delBtn.Parent = actionRow
-I_n("UICorner", delBtn).CornerRadius = UDim.new(0, 5)
-t_i(UI_Texts, { object = delBtn, key = "DeletePreset" })
-t_i(Conns, delBtn.Activated:Connect(function()
+local dB = I_n("TextButton")
+dB.Size = UDim2.new(0.32, 0, 1, 0)
+dB.Position = UDim2.new(0.68, 0, 0, 0)
+dB.BackgroundColor3 = Color3.fromRGB(115, 38, 42)
+dB.Text = "선택 프리셋 삭제"
+dB.TextColor3 = Color3.fromRGB(255, 255, 255)
+dB.Font = Enum.Font.SourceSansBold
+dB.TextSize = 12
+dB.Parent = cBF
+I_n("UICorner", dB).CornerRadius = UDim.new(0, 4)
+t_i(UI_Texts, { object = dB, key = "DeletePreset" })
+t_i(Conns, dB.Activated:Connect(function()
 	if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
 	DeleteSelectedPreset()
 end))
 
--- Config: 전체 적용 자동 불러오기 (모든 설정 개별이 아닌 스크립트 전역 기준)
-ATg(cfPnl, "GlobalAutoLoadPreset", function() return Set.Visuals.GlobalAutoLoadPreset end, function(v)
-	Set.Visuals.GlobalAutoLoadPreset = (v == true)
-	if Set.Visuals.GlobalAutoLoadPreset and (not Set.Visuals.GlobalAutoLoadTarget or Set.Visuals.GlobalAutoLoadTarget == "") then
-		if selectedPresetName then
-			Set.Visuals.GlobalAutoLoadTarget = selectedPresetName
-		elseif #presetList > 0 then
-			Set.Visuals.GlobalAutoLoadTarget = presetList[1]
-		end
-	end
-	local okSave, errSave = SaveGlobalAutoLoadConfig()
-	UpdateAutoLoadTargetButton()
-	if not okSave then
-		SetPresetStatus("실패: 전체 자동 로드 설정 저장 오류 (" .. tostring(errSave) .. ")", true)
-	else
-		SetPresetStatus("전체 자동 불러오기: " .. (Set.Visuals.GlobalAutoLoadPreset and ("활성 (" .. tostring(Set.Visuals.GlobalAutoLoadTarget) .. ")") or "비활성"), false)
-	end
-end)
-
-local autoTargetFrame = MkC(cfPnl, 40)
-autoTargetBtn = I_n("TextButton")
-autoTargetBtn.Size = UDim2.new(1, -20, 0, 26)
-autoTargetBtn.Position = UDim2.new(0, 10, 0.5, -13)
-autoTargetBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-autoTargetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-autoTargetBtn.Font = Enum.Font.SourceSansBold
-autoTargetBtn.TextSize = 12
-autoTargetBtn.Parent = autoTargetFrame
-I_n("UICorner", autoTargetBtn).CornerRadius = UDim.new(0, 4)
-UpdateAutoLoadTargetButton()
-
-t_i(Conns, autoTargetBtn.Activated:Connect(function()
-	if Set.Unloaded or _G.JustHappyCurrentToken ~= Ctx.Token then return end
-	ScanPresetFiles()
-	local candidates = { "" }
-	for _, pName in ipairs(presetList) do
-		t_i(candidates, pName)
-	end
-	local curIdx = t_f(candidates, tostring(Set.Visuals.GlobalAutoLoadTarget or "")) or 1
-	local nextIdx = curIdx + 1
-	if nextIdx > #candidates then nextIdx = 1 end
-	Set.Visuals.GlobalAutoLoadTarget = candidates[nextIdx]
-	UpdateAutoLoadTargetButton()
-	local okSave, errSave = SaveGlobalAutoLoadConfig()
-	if not okSave then
-		SetPresetStatus("실패: 전체 자동 대상 저장 오류 (" .. tostring(errSave) .. ")", true)
-	else
-		local tgt = Set.Visuals.GlobalAutoLoadTarget
-		SetPresetStatus("전체 자동 대상 변경: " .. (tgt ~= "" and ("'" .. tgt .. "'") or "없음"), false)
-	end
-end))
-
--- Config: 실패/상태 안내 표시줄
-local statusBox = MkC(cfPnl, 36)
+local statusCard = MkC(cfPnl, 32)
 presetStatusLabel = I_n("TextLabel")
 presetStatusLabel.Size = UDim2.new(1, -20, 1, 0)
 presetStatusLabel.Position = UDim2.new(0, 10, 0, 0)
 presetStatusLabel.BackgroundTransparency = 1
-presetStatusLabel.Text = "준비됨 (중복 이름 생성 차단 / 선택 후 불러오기·저장·삭제)"
-presetStatusLabel.TextColor3 = Color3.fromRGB(165, 220, 185)
+presetStatusLabel.Text = "안내: 프리셋 이름을 입력해 만들거나 목록에서 선택해 주세요."
+presetStatusLabel.TextColor3 = Color3.fromRGB(165, 235, 185)
+presetStatusLabel.TextSize = 12
 presetStatusLabel.Font = Enum.Font.SourceSansBold
-presetStatusLabel.TextSize = 11
 presetStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 presetStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-presetStatusLabel.Parent = statusBox
+presetStatusLabel.Parent = statusCard
 
-RebuildPresetScrollList()
+ATg(cfPnl, "AutoLoad", Set.Visuals.AutoScriptLoad, function(v)
+	Set.Visuals.AutoScriptLoad = v
+	local activeName = SanitizePresetName((Set.Visuals and Set.Visuals.ActivePresetName) or selectedPresetName)
+	local okSave, errSave = SaveGlobalAutoState(v, activeName)
+	if not okSave then
+		SetPresetStatus("실패: " .. tostring(errSave), true)
+	else
+		SetPresetStatus("전체 자동 불러오기 설정 저장됨 (" .. (v and "ON" or "OFF") .. ")", false)
+	end
+	if v and Ctx.QueueTeleport then Ctx.QueueTeleport() end
+end, function() return Set.Visuals.AutoScriptLoad end)
 
-ACB(cfPnl, "LangOpt", { "KO", "EN" }, function() return Set.Visuals.Language end, function(v) Set.Visuals.Language = v RefreshLanguage() end)
-ATg(cfPnl, "ProfileVis", function() return Set.Visuals.ProfileVisible end, function(v) Set.Visuals.ProfileVisible = v UpdUIFunc() end)
-pXB = ATB(cfPnl, "ProfileX", function() return Set.Visuals.ProfileX end, function(v)
+ACB(cfPnl, "LangOpt", { "KO", "EN" }, Set.Visuals.Language, function(v) Set.Visuals.Language = v RefreshLanguage() end, function() return Set.Visuals.Language end)
+ATg(cfPnl, "ProfileVis", Set.Visuals.ProfileVisible, function(v) Set.Visuals.ProfileVisible = v UpdUIFunc() end, function() return Set.Visuals.ProfileVisible end)
+pXB = ATB(cfPnl, "ProfileX", Set.Visuals.ProfileX, function(v)
 	Set.Visuals.ProfileX = tonumber(v) or 15
 	PrF.Position = UDim2.new(0, Set.Visuals.ProfileX, 0, Set.Visuals.ProfileY)
-end)
-pYB = ATB(cfPnl, "ProfileY", function() return Set.Visuals.ProfileY end, function(v)
+end, false, nil, function() return Set.Visuals.ProfileX end)
+pYB = ATB(cfPnl, "ProfileY", Set.Visuals.ProfileY, function(v)
 	Set.Visuals.ProfileY = tonumber(v) or 45
 	PrF.Position = UDim2.new(0, Set.Visuals.ProfileX, 0, Set.Visuals.ProfileY)
-end)
-ACB(cfPnl, "ThemeColor", { "Green", "Cyan", "Red", "Purple" }, function() return Set.Visuals.ThemeColor end, function(v) Set.Visuals.ThemeColor = v UpdUIFunc() end)
-ATg(cfPnl, "AutoLoad", function() return Set.Visuals.AutoScriptLoad end, function(v)
-	Set.Visuals.AutoScriptLoad = v
-	if v and Ctx.QueueTeleport then Ctx.QueueTeleport() end
-end)
+end, false, nil, function() return Set.Visuals.ProfileY end)
+ACB(cfPnl, "ThemeColor", { "Green", "Cyan", "Red", "Purple" }, Set.Visuals.ThemeColor, function(v) Set.Visuals.ThemeColor = v UpdUIFunc() end, function() return Set.Visuals.ThemeColor end)
 AAB(cfPnl, "Unload", function()
 	if Ctx.Unload then Ctx.Unload() end
 end)
@@ -1601,16 +1545,24 @@ Ctx.UI = {
 	SaveConfig = SvC,
 	LoadConfig = LdC,
 	CreatePreset = CreateNewPreset,
-	OverwritePreset = OverwriteSelectedPreset,
-	LoadPresetByName = LoadPresetByName,
-	DeletePreset = DeleteSelectedPreset,
-	SyncAllUI = SyncAllUI
+	DeletePreset = DeleteSelectedPreset
 }
 Ctx.UpdateUI = UpdUIFunc
 
--- 스크립트 시작 시 전역 자동 불러오기 적용
-if Set.Visuals.GlobalAutoLoadPreset == true and Set.Visuals.GlobalAutoLoadTarget ~= "" then
-	LoadPresetByName(Set.Visuals.GlobalAutoLoadTarget, true)
-else
-	SyncAllUI()
+local hasAutoInit, autoInitData = LoadGlobalAutoState()
+if hasAutoInit and type(autoInitData) == "table" then
+	Set.Visuals.AutoScriptLoad = (autoInitData.Enabled == true)
+	local autoTarget = SanitizePresetName(autoInitData.PresetName)
+	if autoTarget ~= "" then
+		selectedPresetName = autoTarget
+		if Set.Visuals.AutoScriptLoad == true then
+			local okAutoLoad = LoadPresetByName(autoTarget, true)
+			if not okAutoLoad then
+				SetPresetStatus("자동 불러오기 실패: '" .. autoTarget .. "' 파일을 찾을 수 없거나 손상됨", true)
+			end
+		end
+	end
 end
+
+RefreshPresetListUI()
+SyncAllUIControls()
