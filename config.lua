@@ -51,15 +51,13 @@ Ctx.Lang = {
 		ESPLobby = "  └ 로비(비교전) ESP 표시", ESPLobbyColor = "  └ 로비(비교전) ESP 색상",
 		ESPShowHP = "적 상세 정보: 체력 표시", ESPShowDist = "적 상세 정보: 거리 표시",
 		Crosshair = "화면 중앙 회전 조준점", CrosshairSp = "조준점 자전 속도",
-		PresetNameInput = "새 프리셋 이름",
+		PresetNameInput = "새 프리셋 이름 입력",
 		CreatePreset = "만들기",
-		LoadPreset = "불러오기",
-		SavePreset = "저장",
-		DeletePreset = "삭제",
-		GlobalAutoLoadPreset = "전체 자동 불러오기 사용 (실행 시 지정 프리셋 자동 로드)",
-		GlobalAutoLoadTarget = "전체 자동 불러오기 대상 프리셋",
+		SaveSet = "선택 프리셋 저장",
+		LoadSet = "선택 프리셋 불러오기",
+		DeletePreset = "선택 프리셋 삭제",
 		ProfileVis = "상단 프로필 바 활성화", ProfileX = "상단바 X 위치 조절", ProfileY = "상단바 Y 위치 조절",
-		ThemeColor = "전체 테마 색상 변경", AutoLoad = "서버 이동시 오토 로드", Unload = "스크립트 완전 종료 (Unload)", LangOpt = "언어 / Language"
+		ThemeColor = "전체 테마 색상 변경", AutoLoad = "전체 자동 불러오기 (재시작/서버이동)", Unload = "스크립트 완전 종료 (Unload)", LangOpt = "언어 / Language"
 	},
 	EN = {
 		Combat = "Combat", Movement = "Movement", Teleport = "Teleport", Visuals = "Visuals", Config = "Config",
@@ -90,13 +88,11 @@ Ctx.Lang = {
 		Crosshair = "Center Rotating Crosshair", CrosshairSp = "Crosshair Spin Speed",
 		PresetNameInput = "New Preset Name",
 		CreatePreset = "Create",
-		LoadPreset = "Load",
-		SavePreset = "Save",
-		DeletePreset = "Delete",
-		GlobalAutoLoadPreset = "Global Auto-Load (Auto-load target preset on start)",
-		GlobalAutoLoadTarget = "Global Auto-Load Target Preset",
+		SaveSet = "Save Selected",
+		LoadSet = "Load Selected",
+		DeletePreset = "Delete Selected",
 		ProfileVis = "Enable Top Profile Bar", ProfileX = "Profile Bar X Adjust", ProfileY = "Profile Bar Y Adjust",
-		ThemeColor = "Change Overall Theme Color", AutoLoad = "Auto Load on Teleport", Unload = "Complete Script Unload", LangOpt = "Language / 언어"
+		ThemeColor = "Change Overall Theme Color", AutoLoad = "Global Auto Load (Restart/Teleport)", Unload = "Complete Script Unload", LangOpt = "Language / 언어"
 	}
 }
 
@@ -131,9 +127,7 @@ Ctx.DefaultSet = {
 		ESPShowHP = false, ESPShowDist = false,
 		CrosshairEnabled = false, CrosshairSpeed = 4,
 		ProfileVisible = true, ProfileX = 15, ProfileY = 45, ThemeColor = "Green",
-		AutoScriptLoad = true, Language = "KO",
-		GlobalAutoLoadPreset = false,
-		GlobalAutoLoadTarget = ""
+		AutoScriptLoad = true, Language = "KO", ActivePresetName = ""
 	},
 	Unloaded = false
 }
