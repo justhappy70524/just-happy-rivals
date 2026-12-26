@@ -287,6 +287,9 @@ local function NormalizeAndApplyDecodedSet(decoded, presetName)
 	end
 
 	Set.Unloaded = false
+	Set.Pickup = Set.Pickup or {}
+	if Set.Pickup.AutoHealPickup == nil then Set.Pickup.AutoHealPickup = (Set.AutoPickup ~= false) end
+	if Set.Pickup.AutoAmmoPickup == nil then Set.Pickup.AutoAmmoPickup = (Set.AutoPickup ~= false) end
 	if type(Set.Combat.Whitelist) ~= "table" then
 		Set.Combat.Whitelist = { "", "", "", "", "", "", "", "", "", "" }
 	end
@@ -380,7 +383,6 @@ local function CreateNewPreset(rawName)
 		SetPresetStatus("실패: 잘못된 프리셋 이름입니다", true)
 		return false
 	end
-	-- 동명이인(중복 이름) 차단: 기존 목록 + 파일 존재 여부 모두 확인
 	local lowerClean = string.lower(clean)
 	for _, existingName in ipairs(ListSavedPresets()) do
 		if string.lower(existingName) == lowerClean then
@@ -425,7 +427,6 @@ local function SvC()
 		return false
 	end
 
-	-- isfile 오탐으로 저장이 막히고 목록이 사라지던 문제를 방지하기 위해 바로 안전 덮어쓰기 수행
 	local okSave, resOrErr = WritePresetData(targetName)
 	if not okSave then
 		SetPresetStatus("실패: " .. tostring(resOrErr), true)
@@ -1281,6 +1282,28 @@ ATg(vPnl, "Crosshair", Set.Visuals.CrosshairEnabled, function(v) Set.Visuals.Cro
 ASlWithInput(vPnl, "CrosshairSp", 1, 20, Set.Visuals.CrosshairSpeed, function(v) Set.Visuals.CrosshairSpeed = v end, 1, false, function() return Set.Visuals.CrosshairSpeed end)
 
 -- Config
+Set.Pickup = Set.Pickup or {}
+if Set.Pickup.AutoHealPickup == nil then
+	Set.Pickup.AutoHealPickup = (Set.AutoPickup ~= false)
+end
+if Set.Pickup.AutoAmmoPickup == nil then
+	Set.Pickup.AutoAmmoPickup = (Set.AutoPickup ~= false)
+end
+
+ATg(cfPnl, "AutoHealPickup", Set.Pickup.AutoHealPickup, function(v)
+	Set.Pickup.AutoHealPickup = v
+	SetPresetStatus("힐 자동 픽업: " .. (v and "ON" or "OFF"), false)
+end, function()
+	return Set.Pickup.AutoHealPickup
+end)
+
+ATg(cfPnl, "AutoAmmoPickup", Set.Pickup.AutoAmmoPickup, function(v)
+	Set.Pickup.AutoAmmoPickup = v
+	SetPresetStatus("총알 자동 픽업: " .. (v and "ON" or "OFF"), false)
+end, function()
+	return Set.Pickup.AutoAmmoPickup
+end)
+
 local createCard = MkC(cfPnl, 44)
 local createLbl = I_n("TextLabel")
 createLbl.Size = UDim2.new(0.34, 0, 1, 0)
