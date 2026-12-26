@@ -5,7 +5,11 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local vim = nil
+pcall(function()
+	vim = game:GetService("VirtualInputManager")
+end)
 
 local LP = Players.LocalPlayer
 local m_s, m_c, m_pi, m_r, m_atan2 = math.sin, math.cos, math.pi, math.random, math.atan2
@@ -33,12 +37,21 @@ local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
 local expandedParts = {}
 
+local function SafeMouseClick(btnCode)
+	if not vim then return end
+	pcall(function()
+		vim:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
+		t_w(0.01)
+		vim:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
+	end)
+end
+
 local function IsGameLoading()
 	local pg = LP and LP:FindFirstChild("PlayerGui")
 	if pg then
 		for _, gui in ipairs(pg:GetChildren()) do
 			if gui:IsA("ScreenGui") and gui.Enabled then
-				local low = s_l(gui.Name)
+				local low = s_l(tostring(gui.Name or ""))
 				if low == "loadingscreen" or low == "loadinggui" or string.find(low, "transition", 1, true) then
 					return true
 				end
@@ -71,7 +84,10 @@ local function GetTargetFlatLook(targetHrp)
 	if not targetHrp or not targetHrp.Parent then
 		return V_n(0, 0, -1)
 	end
-	local look = targetHrp.CFrame.LookVector
+	local ok, look = pcall(function() return targetHrp.CFrame.LookVector end)
+	if not ok or typeof(look) ~= "Vector3" then
+		return V_n(0, 0, -1)
+	end
 	local flat = V_n(look.X, 0, look.Z)
 	if flat.Magnitude > 1e-4 then
 		return flat.Unit
@@ -98,23 +114,19 @@ local function GetLookAtYawCFrame(pos, targetPos)
 end
 
 local function ApplyBackstabAlignment(mH, targetHrp, setObj, distOverride)
-	if not mH or not targetHrp or not targetHrp.Parent then return end
-	local flatLook = GetTargetFlatLook(targetHrp)
-	local backDist = tonumber(distOverride)
-	if backDist == nil then
-		backDist = math.max(0.8, tonumber(setObj and setObj.Teleport and setObj.Teleport.ZOffset) or 2.2)
-	end
-	local yOff = tonumber(setObj and setObj.Teleport and setObj.Teleport.YOffset) or 0
-	local xOff = tonumber(setObj and setObj.Teleport and setObj.Teleport.XOffset) or 0
-	local rightVec = V_n(-flatLook.Z, 0, flatLook.X)
-	local behindPos = targetHrp.Position - (flatLook * backDist) + (rightVec * xOff) + V_n(0, yOff, 0)
-	mH.CFrame = GetCharacterYawCFrame(behindPos, targetHrp, 0)
-
-	local cam = Workspace.CurrentCamera
-	if cam then
-		local camPos = cam.CFrame.Position
-		cam.CFrame = C_n(camPos, camPos + flatLook)
-	end
+	if not mH or not mH.Parent or not targetHrp or not targetHrp.Parent then return end
+	pcall(function()
+		local flatLook = GetTargetFlatLook(targetHrp)
+		local backDist = tonumber(distOverride)
+		if backDist == nil then
+			backDist = math.clamp(tonumber(setObj and setObj.Teleport and setObj.Teleport.ZOffset) or 2.2, 0.8, 50)
+		end
+		local yOff = math.clamp(tonumber(setObj and setObj.Teleport and setObj.Teleport.YOffset) or 0, -50, 50)
+		local xOff = math.clamp(tonumber(setObj and setObj.Teleport and setObj.Teleport.XOffset) or 0, -50, 50)
+		local rightVec = V_n(-flatLook.Z, 0, flatLook.X)
+		local behindPos = targetHrp.Position - (flatLook * backDist) + (rightVec * xOff) + V_n(0, yOff, 0)
+		mH.CFrame = GetCharacterYawCFrame(behindPos, targetHrp, 0)
+	end)
 end
 
 local function RestoreExpandedHitboxes()
@@ -129,7 +141,7 @@ local function RestoreExpandedHitboxes()
 end
 
 local function UpdateTargetHitboxScale(targetPlr, scale)
-	scale = tonumber(scale) or 1.0
+	scale = math.clamp(tonumber(scale) or 1.0, 1.0, 10.0)
 	if scale <= 1.01 or not targetPlr or not targetPlr.Character then
 		if next(expandedParts) ~= nil then
 			RestoreExpandedHitboxes()
@@ -169,7 +181,9 @@ end
 
 local function IsPlayerInLobbyState(p, isSelf)
 	if not p then return true end
-	if p:GetAttribute("InLobby") == true or p:GetAttribute("InMatch") == false then
+	local okL, inLobbyAttr = pcall(function() return p:GetAttribute("InLobby") end)
+	local okM, inMatchAttr = pcall(function() return p:GetAttribute("InMatch") end)
+	if (okL and inLobbyAttr == true) or (okM and inMatchAttr == false) then
 		return true
 	end
 	if not isSelf then
@@ -179,13 +193,17 @@ local function IsPlayerInLobbyState(p, isSelf)
 				return true
 			end
 		end
-		if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) then
+		local okS, pState = pcall(function() return p:GetAttribute("State") end)
+		local okZ, pZone = pcall(function() return p:GetAttribute("Zone") end)
+		if HasLobbyKeyword(okS and pState) or HasLobbyKeyword(okZ and pZone) then
 			return true
 		end
 		local char = p.Character
 		if char then
-			if HasLobbyKeyword(char:GetAttribute("State"))
-				or HasLobbyKeyword(char:GetAttribute("Zone"))
+			local okCS, cState = pcall(function() return char:GetAttribute("State") end)
+			local okCZ, cZone = pcall(function() return char:GetAttribute("Zone") end)
+			if HasLobbyKeyword(okCS and cState)
+				or HasLobbyKeyword(okCZ and cZone)
 				or HasLobbyKeyword(char.Parent and char.Parent.Name) then
 				return true
 			end
@@ -201,12 +219,12 @@ local function Notify(msg, color)
 end
 
 local function GSN(n)
-	n = s_l(n or "")
+	n = s_l(tostring(n or ""))
 	if n == "" then return nil end
 	local pa = Players:GetPlayers()
 	for i = 1, #pa do
 		local p = pa[i]
-		if string.sub(s_l(p.Name), 1, #n) == n or string.sub(s_l(p.DisplayName), 1, #n) == n then
+		if p and string.sub(s_l(tostring(p.Name or "")), 1, #n) == n or string.sub(s_l(tostring(p.DisplayName or "")), 1, #n) == n then
 			return p
 		end
 	end
@@ -220,7 +238,7 @@ local function InMatch()
 	if IsPlayerInLobbyState(LP, true) then
 		return false
 	end
-	local char = LP.Character
+	local char = LP and LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if char ~= nil and hum ~= nil and hum.Health > 0 then
 		return true
@@ -259,7 +277,7 @@ local function IsValidEnemy(p, myHrp)
 			return false
 		end
 	end
-	local hrpRef = myHrp or (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
+	local hrpRef = myHrp or (LP and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"))
 	if Ctx.IsValidCombatTarget then
 		local ok, res = pcall(Ctx.IsValidCombatTarget, p, hrpRef)
 		if ok and type(res) == "boolean" then
@@ -308,7 +326,7 @@ local function ResetHemiState(label)
 end
 
 local function GetBestTarget()
-	local mC = LP.Character
+	local mC = LP and LP.Character
 	local mH = mC and mC:FindFirstChild("HumanoidRootPart")
 	if not mH or not InMatch() then
 		ClearTargetState()
@@ -370,12 +388,14 @@ t_i(Conns, RunService.RenderStepped:Connect(function()
 		RestoreExpandedHitboxes()
 		return
 	end
-	local scale = (Set and Set.Combat and Set.Combat.HitboxScale) or 1.0
-	if scale > 1.01 and CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
-		UpdateTargetHitboxScale(CurrentTargetPlayer, scale)
-	elseif next(expandedParts) ~= nil then
-		RestoreExpandedHitboxes()
-	end
+	pcall(function()
+		local scale = (Set and Set.Combat and Set.Combat.HitboxScale) or 1.0
+		if scale > 1.01 and CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
+			UpdateTargetHitboxScale(CurrentTargetPlayer, scale)
+		elseif next(expandedParts) ~= nil then
+			RestoreExpandedHitboxes()
+		end
+	end)
 end))
 
 local function TT()
@@ -396,12 +416,12 @@ local function TT()
 	if not Set.Teleport.OrbitTP and not Set.Teleport.AutoEnemyTP and (not Set.Teleport.TargetPlayerName or Set.Teleport.TargetPlayerName == "") then
 		return
 	end
-	local mC = LP.Character
+	local mC = LP and LP.Character
 	if not mC or not mC:FindFirstChild("HumanoidRootPart") then cTP = nil return end
 	local mH = mC.HumanoidRootPart
 	local nw = o_c()
 
-	if nw - lTFT > 0.01 then
+	if nw - lTFT > 0.02 then
 		lTFT = nw
 		if Set.Teleport.AutoEnemyTP then
 			cTarg, _ = GetBestTarget()
@@ -417,52 +437,58 @@ local function TT()
 
 	local tP = cTarg
 	if tP and tP.Parent and tP.Parent:FindFirstChildOfClass("Humanoid") and tP.Parent:FindFirstChildOfClass("Humanoid").Health > 0 then
-		cTP = tP
-		mH.AssemblyLinearVelocity = V_z
-		mH.AssemblyAngularVelocity = V_z
-		local facingMode = GetFacingMode(Set)
+		pcall(function()
+			cTP = tP
+			mH.AssemblyLinearVelocity = V_z
+			mH.AssemblyAngularVelocity = V_z
+			local facingMode = GetFacingMode(Set)
 
-		if Set.Combat and Set.Combat.BackstabAssist == true and facingMode == "MatchDir" and not Set.Teleport.OrbitTP then
-			ApplyBackstabAlignment(mH, tP, Set)
-			return
-		end
+			if Set.Combat and Set.Combat.BackstabAssist == true and facingMode == "MatchDir" and not Set.Teleport.OrbitTP then
+				ApplyBackstabAlignment(mH, tP, Set)
+				return
+			end
 
-		if Set.Teleport.OrbitTP then
-			local oS = o_c() * (Set.Teleport.OrbitSpeed or 25)
-			local rd, hg = Set.Teleport.OrbitRadius or 7, Set.Teleport.OrbitHeight or 10
-			local fP = tP.Position + V_n(m_c(oS) * rd, hg, m_s(oS) * rd)
-			if facingMode == "MatchDir" then
-				mH.CFrame = GetCharacterYawCFrame(fP, tP, 0)
-			elseif facingMode == "LookAt" then
-				mH.CFrame = GetLookAtYawCFrame(fP, tP.Position)
-			else
-				local _, curY, _ = mH.CFrame:ToOrientation()
-				mH.CFrame = C_n(fP) * C_a(0, curY, 0)
-			end
-		else
-			local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
-			if facingMode == "MatchDir" then
-				local baseCF = GetCharacterYawCFrame(tP.Position, tP, 0)
-				mH.CFrame = baseCF * C_n(offsetVec)
-			elseif facingMode == "LookAt" then
-				local cC = Workspace.CurrentCamera
-				local camYaw = 0
-				if cC then
-					local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-					camYaw = cY
+			if Set.Teleport.OrbitTP then
+				local oS = o_c() * math.clamp(tonumber(Set.Teleport.OrbitSpeed) or 25, 0, 200)
+				local rd = math.clamp(tonumber(Set.Teleport.OrbitRadius) or 7, 0.5, 200)
+				local hg = math.clamp(tonumber(Set.Teleport.OrbitHeight) or 10, -100, 200)
+				local fP = tP.Position + V_n(m_c(oS) * rd, hg, m_s(oS) * rd)
+				if facingMode == "MatchDir" then
+					mH.CFrame = GetCharacterYawCFrame(fP, tP, 0)
+				elseif facingMode == "LookAt" then
+					mH.CFrame = GetLookAtYawCFrame(fP, tP.Position)
+				else
+					local _, curY, _ = mH.CFrame:ToOrientation()
+					mH.CFrame = C_n(fP) * C_a(0, curY, 0)
 				end
-				local targetPos = (C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
-				mH.CFrame = GetLookAtYawCFrame(targetPos, tP.Position)
 			else
-				local cC = Workspace.CurrentCamera
-				local camYaw = 0
-				if cC then
-					local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
-					camYaw = cY
+				local ox = math.clamp(tonumber(Set.Teleport.XOffset) or 0, -200, 200)
+				local oy = math.clamp(tonumber(Set.Teleport.YOffset) or 0, -200, 200)
+				local oz = math.clamp(tonumber(Set.Teleport.ZOffset) or 3, -200, 200)
+				local offsetVec = V_n(ox, oy, oz)
+				if facingMode == "MatchDir" then
+					local baseCF = GetCharacterYawCFrame(tP.Position, tP, 0)
+					mH.CFrame = baseCF * C_n(offsetVec)
+				elseif facingMode == "LookAt" then
+					local cC = Workspace.CurrentCamera
+					local camYaw = 0
+					if cC then
+						local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+						camYaw = cY
+					end
+					local targetPos = (C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)).Position
+					mH.CFrame = GetLookAtYawCFrame(targetPos, tP.Position)
+				else
+					local cC = Workspace.CurrentCamera
+					local camYaw = 0
+					if cC then
+						local _, cY, _ = cC.CFrame:ToEulerAnglesYXZ()
+						camYaw = cY
+					end
+					mH.CFrame = C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)
 				end
-				mH.CFrame = C_n(tP.Position) * C_a(0, camYaw, 0) * C_n(offsetVec)
 			end
-		end
+		end)
 	else
 		cTP = nil
 	end
@@ -498,33 +524,32 @@ t_s(function()
 			ResetHemiState("대기")
 			t_w(0.15)
 		else
-			local mC = LP.Character
+			local mC = LP and LP.Character
 			local mH, h = mC and mC:FindFirstChild("HumanoidRootPart"), mC and mC:FindFirstChildOfClass("Humanoid")
 			if mH and h and h.Health > 0 then
-				local cC = Workspace.CurrentCamera
 				local tH, tPlr = GetBestTarget()
 				if tH and tH.Parent and tPlr and IsValidEnemy(tPlr, mH) then
 					local tC = tH.Parent
 					local partName = (Set.Combat and Set.Combat.TargetPart) or "Head"
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
-					local rd = tonumber(Set.Teleport.HemiRadius) or 5000
-					local cY = tonumber(Set.Teleport.HemiCenterY) or 400
-					local attackDuration = math.max(0, tonumber(Set.Teleport.HemiAttackTime) or 0)
-					local voidDuration = math.max(0, tonumber(Set.Teleport.HemiVoidTime) or 0)
+					local rd = math.clamp(tonumber(Set.Teleport.HemiRadius) or 5000, 0, 20000)
+					local cY = math.clamp(tonumber(Set.Teleport.HemiCenterY) or 400, -5000, 20000)
+					local attackDuration = math.clamp(tonumber(Set.Teleport.HemiAttackTime) or 0, 0, 60)
+					local voidDuration = math.clamp(tonumber(Set.Teleport.HemiVoidTime) or 0, 0, 60)
 
 					if attackDuration <= 0 and voidDuration <= 0 then
-						t_w(0.02)
+						t_w(0.03)
 					end
 
 					if attackDuration > 0 then
 						Ctx.IsAttackingTarget = true
 						Ctx.IsInVoidPhase = false
 						Ctx.PhaseLabel = "공격중"
-						Notify(string.format("[히트앤런:공격중] %s", tPlr.Name), Color3.fromRGB(120, 255, 160))
+						Notify(string.format("[히트앤런:공격중] %s", tostring(tPlr.Name)), Color3.fromRGB(120, 255, 160))
 
 						local attackStart = o_c()
 						local shootDelay = math.max(0, tonumber(Set.Teleport.HemiShootDelay) or 0)
-						local offsetVal = tonumber(Set.Teleport.HemiOffsetDist) or 0.5
+						local offsetVal = math.clamp(tonumber(Set.Teleport.HemiOffsetDist) or 0.5, -50, 50)
 
 						while true do
 							local curSet = GetSet()
@@ -536,7 +561,7 @@ t_s(function()
 								CurrentTargetPlayer = nil
 								break
 							end
-							local curAtkDur = math.max(0, tonumber(curSet.Teleport.HemiAttackTime) or 0)
+							local curAtkDur = math.clamp(tonumber(curSet.Teleport.HemiAttackTime) or 0, 0, 60)
 							local elapsed = o_c() - attackStart
 							local rem = math.max(0, curAtkDur - elapsed)
 							Ctx.PhaseRemaining = rem
@@ -551,37 +576,33 @@ t_s(function()
 							tH = curHrp
 							tHd = tPlr.Character:FindFirstChild(partName) or tPlr.Character:FindFirstChild("Head") or tH
 
-							if not Ctx.IsPickingUpDrop then
+							if not Ctx.IsPickingUpDrop and mH and mH.Parent and tH and tH.Parent and tHd and tHd.Parent then
 								pcall(function()
 									mH.AssemblyLinearVelocity, mH.AssemblyAngularVelocity = V_z, V_z
 									local facingMode = GetFacingMode(curSet)
 									if curSet.Combat and curSet.Combat.BackstabAssist == true and facingMode == "MatchDir" then
 										ApplyBackstabAlignment(mH, tH, curSet, math.max(0.8, offsetVal))
 									else
-										local oS = o_c() * (tonumber(curSet.Teleport.OrbitSpeed) or 25)
-										local oRad, oHgt = tonumber(curSet.Teleport.OrbitRadius) or 5, tonumber(curSet.Teleport.OrbitHeight) or 3
+										local oS = o_c() * math.clamp(tonumber(curSet.Teleport.OrbitSpeed) or 25, 0, 200)
+										local oRad = math.clamp(tonumber(curSet.Teleport.OrbitRadius) or 5, 0.5, 200)
+										local oHgt = math.clamp(tonumber(curSet.Teleport.OrbitHeight) or 3, -100, 200)
 										local combinedPos = tHd.Position + V_n(m_c(oS) * oRad, oHgt, m_s(oS) * oRad) + (tH.CFrame.LookVector * offsetVal)
 
-										local lookCFrame = C_n(combinedPos, tHd.Position)
 										if facingMode == "MatchDir" then
 											mH.CFrame = GetCharacterYawCFrame(combinedPos, tH, 0)
 										elseif facingMode == "LookAt" then
 											mH.CFrame = GetLookAtYawCFrame(combinedPos, tHd.Position)
 										else
-											mH.CFrame = lookCFrame
+											mH.CFrame = C_n(combinedPos, tHd.Position)
 										end
-										if cC then cC.CFrame = lookCFrame end
-									end
-
-									if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
-										local btnCode = GetFireBtnCode(curSet)
-										VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
-										t_w(0.01)
-										VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
 									end
 								end)
+
+								if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
+									SafeMouseClick(GetFireBtnCode(curSet))
+								end
 							end
-							t_w(0.02)
+							t_w(0.03)
 						end
 					end
 
@@ -604,18 +625,18 @@ t_s(function()
 								ResetHemiState("대기")
 								break
 							end
-							local curVoidDur = math.max(0, tonumber(curSet.Teleport.HemiVoidTime) or 0)
+							local curVoidDur = math.clamp(tonumber(curSet.Teleport.HemiVoidTime) or 0, 0, 60)
 							local elapsed = o_c() - voidStart
 							local rem = math.max(0, curVoidDur - elapsed)
 							Ctx.PhaseRemaining = rem
 							if elapsed >= curVoidDur then break end
-							if not Ctx.IsPickingUpDrop then
+							if not Ctx.IsPickingUpDrop and mH and mH.Parent then
+								local curSpd = math.clamp(tonumber(curSet.Teleport.VoidSpinSpeed) or 7, 0.1, 10000)
 								pcall(function()
 									local anchorHrp = (tPlr and tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")) or tH
 									if anchorHrp and anchorHrp.Parent then
-										local curRd = tonumber(curSet.Teleport.HemiRadius) or rd
-										local curCY = tonumber(curSet.Teleport.HemiCenterY) or cY
-										local curSpd = math.max(0.01, tonumber(curSet.Teleport.VoidSpinSpeed) or 7)
+										local curRd = math.clamp(tonumber(curSet.Teleport.HemiRadius) or rd, 0, 20000)
+										local curCY = math.clamp(tonumber(curSet.Teleport.HemiCenterY) or cY, -5000, 20000)
 										local tAngle, pAngle = m_r() * m_pi * 2, m_r() * m_pi * 0.45
 										local hX, hY, hZ = m_c(tAngle) * m_c(pAngle) * curRd, m_s(pAngle) * curRd + curCY, m_s(tAngle) * m_c(pAngle) * curRd
 										local dSP = anchorHrp.Position + V_n(hX, hY, hZ)
@@ -628,12 +649,11 @@ t_s(function()
 										else
 											mH.CFrame = C_n(dSP, anchorHrp.Position)
 										end
-										if cC then cC.CFrame = C_n(dSP, anchorHrp.Position) end
-										t_w(1 / math.max(1, curSpd * 10))
 									end
 								end)
+								t_w(math.clamp(1 / math.max(1, curSpd * 10), 0.02, 0.25))
 							else
-								t_w(0.02)
+								t_w(0.03)
 							end
 						end
 					end
@@ -665,10 +685,10 @@ t_s(function()
 		if IsScriptUnloaded(Set) then break end
 		if IsGameLoading() then
 			t_w(0.25)
-		elseif Set.Teleport and Set.Teleport.MultiTPEnabled and InMatch() then
+		elseif Set.Teleport and Set.Teleport.MultiTPEnabled and not Set.Teleport.HemiTPEnabled and InMatch() then
 			if not Ctx.IsPickingUpDrop then
 				pcall(function()
-					local mC = LP.Character
+					local mC = LP and LP.Character
 					local mH = mC and mC:FindFirstChild("HumanoidRootPart")
 					if mH and mC:FindFirstChildOfClass("Humanoid") and mC:FindFirstChildOfClass("Humanoid").Health > 0 then
 						local tgs = {}
@@ -683,14 +703,17 @@ t_s(function()
 						if #tgs > 0 then
 							if cIdx > #tgs then cIdx = 1 end
 							local tH = tgs[cIdx]
-							if tH then
+							if tH and tH.Parent then
 								mH.AssemblyLinearVelocity = V_z
 								mH.AssemblyAngularVelocity = V_z
 								local facingMode = GetFacingMode(Set)
 								if Set.Combat and Set.Combat.BackstabAssist == true and facingMode == "MatchDir" then
 									ApplyBackstabAlignment(mH, tH, Set)
 								else
-									local offsetVec = V_n(Set.Teleport.XOffset, Set.Teleport.YOffset, Set.Teleport.ZOffset)
+									local ox = math.clamp(tonumber(Set.Teleport.XOffset) or 0, -200, 200)
+									local oy = math.clamp(tonumber(Set.Teleport.YOffset) or 0, -200, 200)
+									local oz = math.clamp(tonumber(Set.Teleport.ZOffset) or 3, -200, 200)
+									local offsetVec = V_n(ox, oy, oz)
 									if facingMode == "MatchDir" then
 										local baseCF = GetCharacterYawCFrame(tH.Position, tH, 0)
 										mH.CFrame = baseCF * C_n(offsetVec)
@@ -726,7 +749,8 @@ t_s(function()
 					end
 				end)
 			end
-			t_w(1 / (Set.Teleport.MultiTPSpeed or 5))
+			local spd = math.clamp(tonumber(Set.Teleport.MultiTPSpeed) or 5, 0.5, 20)
+			t_w(math.clamp(1 / spd, 0.05, 1.0))
 		else
 			cIdx = 1
 			t_w(0.1)
