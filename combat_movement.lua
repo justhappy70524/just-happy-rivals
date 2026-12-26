@@ -7,8 +7,12 @@ Ctx.Conns = Ctx.Conns or {}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local vim = nil
+pcall(function()
+	vim = game:GetService("VirtualInputManager")
+end)
 
 local LP = Players.LocalPlayer
 local s_l = string.lower
@@ -23,6 +27,20 @@ local simAngle = 0
 local lastPoseClock = os.clock()
 local origAutoRotate = nil
 local wasPoseActive = false
+
+local function SafeSendKey(isDown, keyCode)
+	if not vim then return end
+	pcall(function()
+		vim:SendKeyEvent(isDown == true, keyCode, false, game)
+	end)
+end
+
+local function SafeSendMouse(btnCode, isDown)
+	if not vim then return end
+	pcall(function()
+		vim:SendMouseButtonEvent(0, 0, btnCode, isDown == true, game, 0)
+	end)
+end
 
 local function GetFireMouseButtonCode()
 	local btn = (Set and Set.Combat and Set.Combat.FireMouseButton) or "Left"
@@ -58,12 +76,12 @@ end
 
 local function IsWhitelisted(p)
 	if not p or not Set or not Set.Combat or not Set.Combat.Whitelist then return false end
-	local name = s_l(p.Name)
-	local disp = s_l(p.DisplayName)
+	local name = s_l(tostring(p.Name or ""))
+	local disp = s_l(tostring(p.DisplayName or ""))
 	for i = 1, 10 do
 		local str = Set.Combat.Whitelist[i]
 		if str and str ~= "" then
-			local clean = s_l(string.gsub(str, "^%s*(.-)%s*$", "%1"))
+			local clean = s_l(string.gsub(tostring(str), "^%s*(.-)%s*$", "%1"))
 			if clean ~= "" and (name == clean or disp == clean) then
 				return true
 			end
@@ -76,10 +94,10 @@ local function IsSameTeamByIdOrTeam(p)
 	if not p or not LP then return false end
 	if p == LP then return true end
 
-	local myTeamId = LP:GetAttribute("TeamID")
-	local theirTeamId = p:GetAttribute("TeamID")
+	local ok1, myTeamId = pcall(function() return LP:GetAttribute("TeamID") end)
+	local ok2, theirTeamId = pcall(function() return p:GetAttribute("TeamID") end)
 
-	if type(myTeamId) == "string" and type(theirTeamId) == "string"
+	if ok1 and ok2 and type(myTeamId) == "string" and type(theirTeamId) == "string"
 		and myTeamId ~= "" and theirTeamId ~= "" then
 		return myTeamId == theirTeamId
 	end
@@ -126,7 +144,9 @@ local function IiM()
 		end
 	end
 
-	if LP:GetAttribute("InLobby") == true or LP:GetAttribute("InMatch") == false then
+	local okL, inLobbyAttr = pcall(function() return LP:GetAttribute("InLobby") end)
+	local okM, inMatchAttr = pcall(function() return LP:GetAttribute("InMatch") end)
+	if (okL and inLobbyAttr == true) or (okM and inMatchAttr == false) then
 		if lastLobbyNotifyState ~= "attr_lobby" then
 			lastLobbyNotifyState = "attr_lobby"
 			Notify("[로비/비매치] 로비 속성 감지 -> 전투/이동 보류", Color3.fromRGB(255, 195, 90))
@@ -135,12 +155,16 @@ local function IiM()
 	end
 
 	local char = LP.Character
-	if char and (HasLobbyKeyword(char:GetAttribute("State")) or HasLobbyKeyword(char:GetAttribute("Zone")) or HasLobbyKeyword(char.Parent and char.Parent.Name)) then
-		if lastLobbyNotifyState ~= "char_lobby" then
-			lastLobbyNotifyState = "char_lobby"
-			Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+	if char then
+		local okS, stAttr = pcall(function() return char:GetAttribute("State") end)
+		local okZ, znAttr = pcall(function() return char:GetAttribute("Zone") end)
+		if HasLobbyKeyword(okS and stAttr) or HasLobbyKeyword(okZ and znAttr) or HasLobbyKeyword(char.Parent and char.Parent.Name) then
+			if lastLobbyNotifyState ~= "char_lobby" then
+				lastLobbyNotifyState = "char_lobby"
+				Notify("[로비/비매치] 캐릭터가 로비 구역에 있음", Color3.fromRGB(255, 195, 90))
+			end
+			return false
 		end
-		return false
 	end
 
 	lastLobbyNotifyState = "in_match"
@@ -165,7 +189,7 @@ local function IvE(p)
 	if Ctx.IsPlayerInLobby then
 		local okLobby, targetInLobby = pcall(Ctx.IsPlayerInLobby, p)
 		if okLobby and targetInLobby == true then
-			Notify(string.format("[로비 제외] %s (로비 구역/상태)", p.Name), Color3.fromRGB(255, 175, 90))
+			Notify(string.format("[로비 제외] %s (로비 구역/상태)", tostring(p.Name)), Color3.fromRGB(255, 175, 90))
 			return false
 		end
 	end
@@ -174,11 +198,15 @@ local function IvE(p)
 	local h = p.Character:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 then return false end
 	if p.Character:FindFirstChildOfClass("ForceField") then
-		Notify(string.format("[무적 제외] %s (ForceField 활성)", p.Name), Color3.fromRGB(255, 175, 90))
+		Notify(string.format("[무적 제외] %s (ForceField 활성)", tostring(p.Name)), Color3.fromRGB(255, 175, 90))
 		return false
 	end
-	if HasLobbyKeyword(p:GetAttribute("State")) or HasLobbyKeyword(p:GetAttribute("Zone")) or HasLobbyKeyword(p.Character:GetAttribute("State")) or HasLobbyKeyword(p.Character:GetAttribute("Zone")) then
-		Notify(string.format("[로비 제외] %s (로비/구역 단서)", p.Name), Color3.fromRGB(255, 175, 90))
+	local okPS, pState = pcall(function() return p:GetAttribute("State") end)
+	local okPZ, pZone = pcall(function() return p:GetAttribute("Zone") end)
+	local okCS, cState = pcall(function() return p.Character:GetAttribute("State") end)
+	local okCZ, cZone = pcall(function() return p.Character:GetAttribute("Zone") end)
+	if HasLobbyKeyword(okPS and pState) or HasLobbyKeyword(okPZ and pZone) or HasLobbyKeyword(okCS and cState) or HasLobbyKeyword(okCZ and cZone) then
+		Notify(string.format("[로비 제외] %s (로비/구역 단서)", tostring(p.Name)), Color3.fromRGB(255, 175, 90))
 		return false
 	end
 	if IsWhitelisted(p) then return false end
@@ -211,11 +239,14 @@ local function FMP()
 		local j = m and m:FindFirstChild("JoinQueue")
 		if j then
 			t_s(function()
-				if j:IsA("RemoteFunction") then
-					j:InvokeServer(Set.Matchmaking.Mode)
-				elseif j:IsA("RemoteEvent") then
-					j:FireServer(Set.Matchmaking.Mode)
-				end
+				if IsScriptUnloaded() then return end
+				pcall(function()
+					if j:IsA("RemoteFunction") then
+						j:InvokeServer(Set.Matchmaking.Mode)
+					elseif j:IsA("RemoteEvent") then
+						j:FireServer(Set.Matchmaking.Mode)
+					end
+				end)
 			end)
 		end
 	end)
@@ -229,7 +260,7 @@ Ctx.PickWeapons = FWSP
 Ctx.JoinMatch = FMP
 
 local function GetCharParts()
-	local char = LP.Character
+	local char = LP and LP.Character
 	if not char then return nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -239,17 +270,17 @@ end
 
 local function SaveOriginals(hum)
 	if hum and origAutoRotate == nil then
-		origAutoRotate = hum.AutoRotate
+		pcall(function() origAutoRotate = hum.AutoRotate end)
 	end
 end
 
 local function RestorePoseCharacter(hum, hrp)
 	pcall(function()
-		if hum then
+		if hum and hum.Parent then
 			hum.AutoRotate = (origAutoRotate ~= nil) and origAutoRotate or true
 			hum.PlatformStand = false
 		end
-		if hrp then
+		if hrp and hrp.Parent then
 			hrp.Anchored = false
 			hrp.AssemblyAngularVelocity = Vector3.zero
 		end
@@ -283,7 +314,7 @@ local function ApplyAntiAimPose()
 	local dt = math.clamp(now - lastPoseClock, 0, 0.1)
 	lastPoseClock = now
 
-	local speedMult = tonumber(mv.PoseSpeed) or 1.0
+	local speedMult = math.clamp(tonumber(mv.PoseSpeed) or 1.0, 0, 20)
 	simAngle = (simAngle + dt * 4.0 * speedMult) % (math.pi * 2)
 
 	local _, hum, hrp = GetCharParts()
@@ -321,12 +352,12 @@ t_s(function()
 		if IsScriptUnloaded() then break end
 		if Set.Movement and Set.Movement.AutoRespawn then
 			pcall(function()
-				local c = LP.Character
+				local c = LP and LP.Character
 				local h = c and c:FindFirstChildOfClass("Humanoid")
 				if not h or h.Health <= 0 then
-					VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+					SafeSendKey(true, Enum.KeyCode.Space)
 					t_w(0.05)
-					VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+					SafeSendKey(false, Enum.KeyCode.Space)
 				end
 			end)
 		end
@@ -345,9 +376,9 @@ t_s(function()
 				elseif slotIdx == 3 then targetKey = Enum.KeyCode.Three
 				elseif slotIdx == 4 then targetKey = Enum.KeyCode.Four end
 
-				VirtualInputManager:SendKeyEvent(true, targetKey, false, game)
+				SafeSendKey(true, targetKey)
 				t_w(0.02)
-				VirtualInputManager:SendKeyEvent(false, targetKey, false, game)
+				SafeSendKey(false, targetKey)
 			end)
 		end
 		t_w(0.1)
@@ -364,11 +395,9 @@ local function StartAutoFire()
 			if IsScriptUnloaded() then break end
 			if IiM() then
 				local btnCode = GetFireMouseButtonCode()
-				pcall(function()
-					VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
-					t_w(0.01)
-					VirtualInputManager:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
-				end)
+				SafeSendMouse(btnCode, true)
+				t_w(0.01)
+				SafeSendMouse(btnCode, false)
 			end
 			t_w(0.01)
 		end
