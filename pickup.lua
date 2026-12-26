@@ -23,6 +23,13 @@ if setInit then
 	if setInit.AmmoAttackDelay == nil then
 		setInit.AmmoAttackDelay = 0
 	end
+	setInit.Pickup = setInit.Pickup or {}
+	if setInit.Pickup.AutoHealPickup == nil then
+		setInit.Pickup.AutoHealPickup = (setInit.AutoPickup ~= false)
+	end
+	if setInit.Pickup.AutoAmmoPickup == nil then
+		setInit.Pickup.AutoAmmoPickup = (setInit.AutoPickup ~= false)
+	end
 end
 
 Ctx.DropTargetType = ""
@@ -336,7 +343,10 @@ t_s(function()
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local hurt = IsHurt(hum)
-		local autoOn = (Set.AutoPickup ~= false)
+		local pickupCfg = Set.Pickup or {}
+		local masterPickupOn = (Set.AutoPickup ~= false)
+		local healOn = masterPickupOn and (pickupCfg.AutoHealPickup ~= false)
+		local ammoOn = masterPickupOn and (pickupCfg.AutoAmmoPickup ~= false)
 		local hemiOn = (Set.Teleport and Set.Teleport.HemiTPEnabled == true)
 		local inMatch = IsInMatchForPickup()
 		local inVoid = (Ctx.IsInVoidPhase == true)
@@ -344,13 +354,13 @@ t_s(function()
 
 		local didAction = false
 
-		if inMatch and autoOn and hemiOn and inVoid and not attacking and char and hrp and hum and hum.Health > 0 then
-			if hurt and os.clock() - lastHealClock >= 0.45 then
+		if inMatch and (healOn or ammoOn) and hemiOn and inVoid and not attacking and char and hrp and hum and hum.Health > 0 then
+			if healOn and hurt and os.clock() - lastHealClock >= 0.45 then
 				lastHealClock = os.clock()
 				didAction = TryHealInVoid(char, hrp, hum)
 			end
 
-			if not didAction and os.clock() - lastAmmoClock >= 0.45 then
+			if ammoOn and not didAction and os.clock() - lastAmmoClock >= 0.45 then
 				lastAmmoClock = os.clock()
 				TryAmmoInVoid(char, hrp, hum)
 			end
