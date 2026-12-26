@@ -56,6 +56,8 @@ Ctx.Lang = {
 		SaveSet = "선택 프리셋 저장",
 		LoadSet = "선택 프리셋 불러오기",
 		DeletePreset = "선택 프리셋 삭제",
+		AutoHealPickup = "힐(회복) 자동 픽업",
+		AutoAmmoPickup = "총알(탄약) 자동 픽업",
 		ProfileVis = "상단 프로필 바 활성화", ProfileX = "상단바 X 위치 조절", ProfileY = "상단바 Y 위치 조절",
 		ThemeColor = "전체 테마 색상 변경", AutoLoad = "전체 자동 불러오기 (재시작/서버이동)", Unload = "스크립트 완전 종료 (Unload)", LangOpt = "언어 / Language"
 	},
@@ -91,6 +93,8 @@ Ctx.Lang = {
 		SaveSet = "Save Selected",
 		LoadSet = "Load Selected",
 		DeletePreset = "Delete Selected",
+		AutoHealPickup = "Auto Heal Pickup",
+		AutoAmmoPickup = "Auto Ammo Pickup",
 		ProfileVis = "Enable Top Profile Bar", ProfileX = "Profile Bar X Adjust", ProfileY = "Profile Bar Y Adjust",
 		ThemeColor = "Change Overall Theme Color", AutoLoad = "Global Auto Load (Restart/Teleport)", Unload = "Complete Script Unload", LangOpt = "Language / 언어"
 	}
@@ -118,6 +122,10 @@ Ctx.DefaultSet = {
 		HemiTPEnabled = false, HemiRadius = 5000, HemiCenterY = 400, HemiShootDelay = 0.5,
 		HemiAutoShoot = true, HemiAttackTime = 3, HemiVoidTime = 2, VoidSpinSpeed = 7,
 		HemiTargetName = "", HemiOffsetDist = 0.5, MultiTPEnabled = false, MultiTPSpeed = 5
+	},
+	Pickup = {
+		AutoHealPickup = true,
+		AutoAmmoPickup = true
 	},
 	Visuals = {
 		ESPEnabled = false,
