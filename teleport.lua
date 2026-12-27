@@ -37,12 +37,44 @@ local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
 local expandedParts = {}
 
-local function SafeMouseClick(btnCode)
-	if not vim then return end
+local function AimCameraAtWorldPos(worldPos)
+	if typeof(worldPos) ~= "Vector3" then return end
 	pcall(function()
-		vim:SendMouseButtonEvent(0, 0, btnCode, true, game, 0)
+		local cam = Workspace.CurrentCamera
+		if not cam then return end
+		local origin = cam.CFrame.Position
+		if (worldPos - origin).Magnitude > 1e-4 then
+			cam.CFrame = C_n(origin, worldPos)
+		end
+	end)
+end
+
+local function SafeMouseClick(btnCode, aimWorldPos)
+	if not vim then return end
+	if typeof(aimWorldPos) == "Vector3" then
+		AimCameraAtWorldPos(aimWorldPos)
+	end
+	pcall(function()
+		local cam = Workspace.CurrentCamera
+		local clickX, clickY = 0, 0
+		if cam and typeof(aimWorldPos) == "Vector3" then
+			local vp = cam.ViewportSize
+			local sp, onScreen = cam:WorldToViewportPoint(aimWorldPos)
+			if onScreen then
+				clickX = math.clamp(math.floor(sp.X + 0.5), 1, math.max(1, math.floor(vp.X - 1)))
+				clickY = math.clamp(math.floor(sp.Y + 0.5), 1, math.max(1, math.floor(vp.Y - 1)))
+			else
+				clickX = math.floor(vp.X * 0.5)
+				clickY = math.floor(vp.Y * 0.5)
+			end
+		elseif cam then
+			local vp = cam.ViewportSize
+			clickX = math.floor(vp.X * 0.5)
+			clickY = math.floor(vp.Y * 0.5)
+		end
+		vim:SendMouseButtonEvent(clickX, clickY, btnCode, true, game, 0)
 		t_w(0.01)
-		vim:SendMouseButtonEvent(0, 0, btnCode, false, game, 0)
+		vim:SendMouseButtonEvent(clickX, clickY, btnCode, false, game, 0)
 	end)
 end
 
@@ -596,10 +628,11 @@ t_s(function()
 											mH.CFrame = C_n(combinedPos, tHd.Position)
 										end
 									end
+									AimCameraAtWorldPos(tHd.Position)
 								end)
 
 								if curSet.Teleport.HemiAutoShoot and elapsed >= shootDelay then
-									SafeMouseClick(GetFireBtnCode(curSet))
+									SafeMouseClick(GetFireBtnCode(curSet), tHd.Position)
 								end
 							end
 							t_w(0.03)
