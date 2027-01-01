@@ -33,6 +33,7 @@ Ctx.PhaseLabel = "오프"
 Ctx.PhaseRemaining = 0
 
 local CurrentTargetPlayer = nil
+local LockedAttackPlayer = nil
 local cTP, lTFT, cTarg = nil, 0, nil
 local lastTpLobbyNotify = 0
 local expandedParts = {}
@@ -324,6 +325,7 @@ end
 
 local function ClearTargetState()
 	CurrentTargetPlayer = nil
+	LockedAttackPlayer = nil
 	cTP = nil
 	cTarg = nil
 	RestoreExpandedHitboxes()
@@ -377,6 +379,23 @@ local function GetBestTarget()
 		end
 	end
 
+	if LockedAttackPlayer and LockedAttackPlayer.Parent then
+		if ShouldDropCurrentTarget(LockedAttackPlayer, mH) then
+			LockedAttackPlayer = nil
+			if CurrentTargetPlayer == LockedAttackPlayer then
+				CurrentTargetPlayer = nil
+			end
+		else
+			local lH = LockedAttackPlayer.Character and LockedAttackPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if lH then
+				CurrentTargetPlayer = LockedAttackPlayer
+				return lH, LockedAttackPlayer
+			end
+		end
+	else
+		LockedAttackPlayer = nil
+	end
+
 	if CurrentTargetPlayer and CurrentTargetPlayer.Parent then
 		if ShouldDropCurrentTarget(CurrentTargetPlayer, mH) then
 			CurrentTargetPlayer = nil
@@ -422,8 +441,9 @@ t_i(Conns, RunService.RenderStepped:Connect(function()
 	end
 	pcall(function()
 		local scale = (Set and Set.Combat and Set.Combat.HitboxScale) or 1.0
-		if scale > 1.01 and CurrentTargetPlayer and CurrentTargetPlayer.Parent and InMatch() then
-			UpdateTargetHitboxScale(CurrentTargetPlayer, scale)
+		local activePlr = LockedAttackPlayer or CurrentTargetPlayer
+		if scale > 1.01 and activePlr and activePlr.Parent and InMatch() then
+			UpdateTargetHitboxScale(activePlr, scale)
 		elseif next(expandedParts) ~= nil then
 			RestoreExpandedHitboxes()
 		end
@@ -561,6 +581,9 @@ t_s(function()
 			if mH and h and h.Health > 0 then
 				local tH, tPlr = GetBestTarget()
 				if tH and tH.Parent and tPlr and IsValidEnemy(tPlr, mH) then
+					LockedAttackPlayer = tPlr
+					CurrentTargetPlayer = tPlr
+
 					local tC = tH.Parent
 					local partName = (Set.Combat and Set.Combat.TargetPart) or "Head"
 					local tHd = tC:FindFirstChild(partName) or tC:FindFirstChild("Head") or tH
@@ -582,6 +605,7 @@ t_s(function()
 						local attackStart = o_c()
 						local shootDelay = math.max(0, tonumber(Set.Teleport.HemiShootDelay) or 0)
 						local offsetVal = math.clamp(tonumber(Set.Teleport.HemiOffsetDist) or 0.5, -50, 50)
+						local targetInvalid = false
 
 						while true do
 							local curSet = GetSet()
@@ -589,8 +613,8 @@ t_s(function()
 								ResetHemiState("오프")
 								break
 							end
-							if not InMatch() or not IsValidEnemy(tPlr, mH) or ShouldDropCurrentTarget(tPlr, mH) then
-								CurrentTargetPlayer = nil
+							if not InMatch() or not tPlr or not tPlr.Parent or not IsValidEnemy(tPlr, mH) or ShouldDropCurrentTarget(tPlr, mH) then
+								targetInvalid = true
 								break
 							end
 							local curAtkDur = math.clamp(tonumber(curSet.Teleport.HemiAttackTime) or 0, 0, 60)
@@ -602,7 +626,7 @@ t_s(function()
 							local curHrp = tPlr.Character and tPlr.Character:FindFirstChild("HumanoidRootPart")
 							local humCheck = tPlr.Character and tPlr.Character:FindFirstChildOfClass("Humanoid")
 							if not curHrp or not humCheck or humCheck.Health <= 0 then
-								CurrentTargetPlayer = nil
+								targetInvalid = true
 								break
 							end
 							tH = curHrp
@@ -637,9 +661,18 @@ t_s(function()
 							end
 							t_w(0.03)
 						end
+
+						if targetInvalid then
+							if LockedAttackPlayer == tPlr then
+								LockedAttackPlayer = nil
+							end
+							if CurrentTargetPlayer == tPlr then
+								CurrentTargetPlayer = nil
+							end
+						end
 					end
 
-					if voidDuration > 0 and IsHemiEnabled(GetSet()) and InMatch() and IsValidEnemy(tPlr, mH) then
+					if voidDuration > 0 and IsHemiEnabled(GetSet()) and InMatch() and tPlr and tPlr.Parent and IsValidEnemy(tPlr, mH) then
 						Ctx.IsAttackingTarget = false
 						Ctx.IsInVoidPhase = true
 						Ctx.PhaseLabel = "허공"
@@ -653,7 +686,7 @@ t_s(function()
 								ResetHemiState("오프")
 								break
 							end
-							if not InMatch() or IsPlayerInLobbyState(tPlr, false) then
+							if not InMatch() or not tPlr or not tPlr.Parent or IsPlayerInLobbyState(tPlr, false) then
 								ClearTargetState()
 								ResetHemiState("대기")
 								break
@@ -700,7 +733,7 @@ t_s(function()
 					end
 				else
 					ResetHemiState("타깃 대기")
-					CurrentTargetPlayer = nil
+					ClearTargetState()
 					t_w(0.1)
 				end
 			else
